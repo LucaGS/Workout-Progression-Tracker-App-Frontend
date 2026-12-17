@@ -1,33 +1,87 @@
+// Design tokens.
+//
+// Idea: the app is a logbook you use between sets, with chalk on your hands.
+// The surface is quiet (cool chalk white, iron-black ink). The only colour in
+// the interface comes from competition plate colours, and they always carry
+// meaning: every training plan gets a plate colour, and logged sets are filled
+// with it.
+
 export const palette = {
-  background: '#f6f7fb',
-  card: '#ffffff',
-  primary: '#2563eb',
-  primarySoft: '#e4edff',
-  success: '#16a34a',
-  warning: '#f59e0b',
-  danger: '#dc2626',
-  text: '#111827',
-  muted: '#6b7280',
-  border: '#e5e7eb',
+  chalk: '#ECEEEB', // app background, cool chalk white
+  paper: '#FFFFFF', // raised surfaces: lists, inputs, sheets
+  iron: '#1D2327', // text and primary actions
+  slate: '#5B656C', // secondary text
+  rule: '#D3D7D2', // hairlines and outlines
+  ruleStrong: '#B7BDB8',
+  danger: '#B3261E',
+  ok: '#2E7D4F',
+
+  // Kept for older imports.
+  background: '#ECEEEB',
+  card: '#FFFFFF',
+  text: '#1D2327',
+  muted: '#5B656C',
+  border: '#D3D7D2',
+  primary: '#1D2327',
+  success: '#2E7D4F',
+};
+
+// Plate colours (25 / 20 / 15 / 10 kg). Order matters: it is the cycle used
+// to colour plans.
+export const plates = [
+  { name: 'Rot', color: '#C9252C', ink: '#FFFFFF' },
+  { name: 'Blau', color: '#1C5BA8', ink: '#FFFFFF' },
+  { name: 'Gelb', color: '#EDB10A', ink: '#1D2327' },
+  { name: 'Grün', color: '#23845A', ink: '#FFFFFF' },
+];
+
+export const plateFor = (index = 0) => plates[Math.abs(index) % plates.length];
+
+// Plate for a plan. Screens pass the plan's position in the list as
+// `plateIndex`, so the first four plans always get four different colours.
+// Without it, fall back to a stable hash of the id.
+export const plateForPlan = (plateIndex, id) =>
+  Number.isInteger(plateIndex) ? plateFor(plateIndex) : plateForId(id);
+
+export const plateForId = (id) => {
+  const str = String(id ?? '');
+  let hash = 0;
+  for (let i = 0; i < str.length; i += 1) {
+    hash = (hash * 31 + str.charCodeAt(i)) | 0;
+  }
+  return plateFor(hash);
+};
+
+export const fonts = {
+  body: 'Barlow_400Regular',
+  bodyMedium: 'Barlow_500Medium',
+  bodyBold: 'Barlow_600SemiBold',
+  display: 'BarlowCondensed_600SemiBold',
+  displayBold: 'BarlowCondensed_700Bold',
 };
 
 export const spacing = {
   xs: 6,
   sm: 10,
-  md: 14,
-  lg: 20,
-  xl: 28,
+  md: 16,
+  lg: 24,
+  xl: 36,
 };
 
 export const radius = {
-  sm: 8,
-  md: 12,
-  lg: 16,
+  sm: 6,
+  md: 10,
+  lg: 14,
+  pill: 999,
 };
 
+// Scale: 14 / 16 / 18 / 24 / 30 / 40.
 export const typography = {
-  title: { fontSize: 24, fontWeight: '700', color: palette.text },
-  subtitle: { fontSize: 18, fontWeight: '600', color: palette.text },
-  body: { fontSize: 16, color: palette.text },
-  muted: { fontSize: 14, color: palette.muted },
+  display: { fontFamily: fonts.displayBold, fontSize: 40, lineHeight: 42, color: palette.iron, letterSpacing: -0.5 },
+  title: { fontFamily: fonts.displayBold, fontSize: 30, lineHeight: 34, color: palette.iron },
+  heading: { fontFamily: fonts.display, fontSize: 24, lineHeight: 28, color: palette.iron },
+  subtitle: { fontFamily: fonts.bodyBold, fontSize: 18, lineHeight: 24, color: palette.iron },
+  body: { fontFamily: fonts.body, fontSize: 16, lineHeight: 24, color: palette.iron },
+  muted: { fontFamily: fonts.body, fontSize: 14, lineHeight: 20, color: palette.slate },
+  number: { fontFamily: fonts.displayBold, fontSize: 24, lineHeight: 28, color: palette.iron },
 };

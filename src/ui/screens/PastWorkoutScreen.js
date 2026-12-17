@@ -1,170 +1,132 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, FlatList, StyleSheet, ActivityIndicator } from 'react-native';
-import 'react-native-gesture-handler';
+import { View, Text, FlatList, StyleSheet } from 'react-native';
 import EmptyState from '../components/EmptyState';
-import { palette, spacing, radius, typography } from '../theme';
+import SkeletonList from '../components/SkeletonList';
+import { Notice, ScreenTitle } from '../components/ui';
+import { palette, spacing, radius, typography, fonts, plateForPlan } from '../theme';
+import { formatDayHeading, formatTime, formatKg } from '../../utils/dates';
 import { useServices } from '../../app/useServices';
 
-const PastWorkoutScreen = ({ route }) => {
-  const { userId, trainingPlanId } = route.params;
+const PastWorkoutScreen = ({ route, navigation }) => {
+  const { userId, trainingPlanId, plateIndex } = route.params;
+  const plate = plateForPlan(plateIndex, trainingPlanId);
   const [pastWorkouts, setPastWorkouts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const services = useServices();
-  if (!services) {
-    return (
-      <View style={styles.container}>
-        <Text style={styles.muted}>Lade lokale Daten…</Text>
-      </View>
-    );
-  }
-
-  const fetchPastWorkouts = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await services.workouts.listPast.execute({ userId, trainingPlanId });
-      setPastWorkouts(data);
-    } catch (err) {
-      setError(err.message || 'Verlauf konnte nicht geladen werden.');
-    } finally {
-      setLoading(false);
-    }
-  };
 
   useEffect(() => {
+    if (!services) return;
+    const fetchPastWorkouts = async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const data = await services.workouts.listPast.execute({ userId, trainingPlanId });
+        setPastWorkouts(data);
+      } catch (err) {
+        setError(err.message || 'Verlauf konnte nicht geladen werden.');
+      } finally {
+        setLoading(false);
+      }
+    };
     fetchPastWorkouts();
   }, [userId, trainingPlanId, services]);
 
-  const formatDate = (dateString) => {
-    if (!dateString) return 'Ohne Datum';
-    const date = new Date(dateString);
-    return date.toLocaleDateString('de-DE', { day: 'numeric', month: 'short', year: 'numeric' });
+  const planName = pastWorkouts[0]?.trainingPlanName;
+
+  const renderItem = ({ item }) => {
+    const setTotal = item.exercises.reduce((sum, ex) => sum + ex.exerciseSets.length, 0);
+    return (
+      <View style={styles.workout}>
+        <View style={styles.workoutHead}>
+          <Text style={typography.heading}>{formatDayHeading(item.startedAt)}</Text>
+          <Text style={typography.muted}>
+            {formatTime(item.startedAt)} Uhr, {setTotal === 1 ? '1 Satz' : `${setTotal} Sätze`}
+          </Text>
+        </View>
+
+        {item.exercises.length > 0 ? (
+          item.exercises.map((exercise, i) => (
+            <View key={exercise.exerciseId} style={[styles.exercise, i > 0 && styles.exerciseDivider]}>
+              <Text style={styles.exerciseName}>{exercise.exerciseName}</Text>
+              <View style={styles.sets}>
+                {exercise.exerciseSets.map((set) => (
+                  <Text key={set.id} style={styles.set}>
+                    {set.reps}
+                    {Number(set.weight) > 0 ? (
+                      <>
+                        <Text style={styles.setTimes}> × </Text>
+                        {formatKg(set.weight)}
+                        <Text style={styles.setUnit}> kg</Text>
+                      </>
+                    ) : (
+                      <Text style={styles.setUnit}> Wdh.</Text>
+                    )}
+                  </Text>
+                ))}
+              </View>
+            </View>
+          ))
+        ) : (
+          <Text style={[typography.muted, { paddingVertical: spacing.sm }]}>In diesem Workout wurden keine Sätze erfasst.</Text>
+        )}
+      </View>
+    );
   };
 
-  const renderItem = ({ item }) => (
-    <View style={styles.workoutContainer}>
-      <Text style={styles.workoutTitle}>
-        {item.trainingPlanName || 'Workout'} · {formatDate(item.startedAt)}
-      </Text>
-
-      {item.exercises.length > 0 ? (
-        <FlatList
-          data={item.exercises}
-          keyExtractor={(exercise) => exercise.exerciseId.toString()}
-          renderItem={({ item: exercise }) => (
-            <View style={styles.exerciseContainer}>
-              <Text style={styles.exerciseName}>{exercise.exerciseName}</Text>
-              <FlatList
-                data={exercise.exerciseSets}
-                keyExtractor={(set) => set.id.toString()}
-                renderItem={({ item: set }) => (
-                  <View style={styles.setContainer}>
-                    <Text>
-                      {set.reps} x {set.weight} kg
-                    </Text>
-                  </View>
-                )}
-              />
-            </View>
-          )}
-        />
-      ) : (
-        <Text style={styles.muted}>Keine Sätze erfasst.</Text>
-      )}
-    </View>
-  );
-
-  if (loading) {
-    return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color={palette.primary} />
-        <Text style={styles.muted}>Verlauf wird geladen (lokal)…</Text>
-      </View>
-    );
-  }
-
-  if (error) {
-    return (
-      <View style={styles.errorContainer}>
-        <Text style={styles.errorText}>{error}</Text>
-      </View>
-    );
-  }
-
-  return pastWorkouts.length === 0 ? (
-    <View style={styles.container}>
+  let empty = null;
+  if (!services || loading) {
+    empty = <SkeletonList rows={3} height={120} />;
+  } else if (!error) {
+    empty = (
       <EmptyState
         title="Noch keine Workouts"
-        description="Starte ein Workout und erfasse Sätze, um hier deinen Verlauf zu sehen."
-        actionLabel="Zurück"
-        onAction={() => {}}
+        description="Starte ein Workout und erfasse Sätze. Danach siehst du sie hier."
+        actionLabel="Zurück zum Plan"
+        onAction={() => navigation.goBack()}
       />
-    </View>
-  ) : (
+    );
+  }
+
+  return (
     <FlatList
-      data={pastWorkouts}
-      keyExtractor={(workout) => workout.id?.toString() || workout.startedTrainingId?.toString()}
+      style={styles.screen}
+      data={loading ? [] : pastWorkouts}
+      keyExtractor={(workout) => String(workout.id ?? workout.startedTrainingId)}
       renderItem={renderItem}
-      contentContainerStyle={styles.listContent}
+      ItemSeparatorComponent={() => <View style={{ height: spacing.md }} />}
+      ListHeaderComponent={
+        <>
+          <ScreenTitle title="Verlauf" subtitle={planName} accent={plate.color} />
+          <Notice tone="error">{error}</Notice>
+        </>
+      }
+      ListEmptyComponent={empty}
+      contentContainerStyle={styles.content}
     />
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    padding: spacing.lg,
-    backgroundColor: palette.background,
+  screen: { flex: 1, backgroundColor: palette.chalk },
+  content: { padding: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.xl },
+  workout: {
+    backgroundColor: palette.paper,
+    borderWidth: 1.5,
+    borderColor: palette.rule,
+    borderRadius: radius.lg,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.xs,
   },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  errorContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: spacing.lg,
-  },
-  errorText: {
-    color: palette.danger,
-    fontSize: 16,
-  },
-  listContent: {
-    padding: spacing.lg,
-    backgroundColor: palette.background,
-  },
-  workoutContainer: {
-    marginBottom: spacing.md,
-    padding: spacing.md,
-    backgroundColor: palette.card,
-    borderWidth: 1,
-    borderColor: palette.border,
-    borderRadius: radius.md,
-  },
-  workoutTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    marginBottom: spacing.sm,
-  },
-  exerciseContainer: {
-    marginBottom: 10,
-    paddingLeft: spacing.sm,
-  },
-  exerciseName: {
-    fontWeight: '700',
-    marginBottom: 4,
-  },
-  setContainer: {
-    paddingLeft: spacing.md,
-    paddingVertical: 4,
-  },
-  muted: {
-    ...typography.muted,
-  },
+  workoutHead: { gap: 2, paddingBottom: spacing.sm },
+  exercise: { paddingVertical: spacing.sm, gap: 4 },
+  exerciseDivider: { borderTopWidth: 1, borderTopColor: palette.rule },
+  exerciseName: { fontFamily: fonts.bodyBold, fontSize: 16, lineHeight: 22, color: palette.iron },
+  sets: { flexDirection: 'row', flexWrap: 'wrap', columnGap: spacing.md, rowGap: 2 },
+  set: { fontFamily: fonts.display, fontSize: 20, lineHeight: 26, color: palette.iron },
+  setTimes: { color: palette.slate },
+  setUnit: { fontFamily: fonts.body, fontSize: 14, color: palette.slate },
 });
 
 export default PastWorkoutScreen;

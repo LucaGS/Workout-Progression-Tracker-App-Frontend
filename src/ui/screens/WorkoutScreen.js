@@ -1,17 +1,20 @@
-import React, { useEffect, useState } from 'react';
-import { View, Text, FlatList, StyleSheet } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { View, Text, FlatList, StyleSheet, KeyboardAvoidingView, Platform } from 'react-native';
 import ExerciseItem from '../components/ExerciseItem';
-import 'react-native-gesture-handler';
 import SkeletonList from '../components/SkeletonList';
-import { palette, spacing, radius, typography } from '../theme';
+import EmptyState from '../components/EmptyState';
+import { Button, Notice, ScreenTitle } from '../components/ui';
+import { palette, spacing, typography, plateForPlan } from '../theme';
 import { useServices } from '../../app/useServices';
 
-const WorkoutScreen = ({ route }) => {
-  const { userId, trainingplanid, startedTrainingId } = route.params;
+const WorkoutScreen = ({ route, navigation }) => {
+  const { userId, trainingplanid, trainingplanname, plateIndex, startedTrainingId } = route.params;
+  const plate = plateForPlan(plateIndex, trainingplanid);
   const [exercises, setExercises] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [status, setStatus] = useState(null);
+  const [loggedCount, setLoggedCount] = useState(0);
+  const startedAt = useMemo(() => new Date(), []);
   const services = useServices();
 
   useEffect(() => {
@@ -21,7 +24,7 @@ const WorkoutScreen = ({ route }) => {
       setError(null);
       try {
         const data = await services.exercises.listForPlan.execute({ userId, trainingPlanId: trainingplanid });
-        setExercises(createExerciseList(data));
+        setExercises(data.filter((ex) => (Number(ex.sets) || 0) > 0));
       } catch (err) {
         setError(err.message || 'Übungen konnten nicht geladen werden.');
       } finally {
@@ -32,100 +35,91 @@ const WorkoutScreen = ({ route }) => {
     fetchExercises();
   }, [userId, trainingplanid, services]);
 
-  const createExerciseList = (list) => {
-    return list.flatMap((exercise) =>
-      Array.from({ length: Math.min(exercise.sets || 0, 10) }, (_, index) => ({
-        ...exercise,
-        setNumber: index + 1,
-        weight: '',
-        reps: '',
-      })),
-    );
-  };
+  const totalSets = exercises.reduce((sum, ex) => sum + Math.min(Number(ex.sets) || 0, 10), 0);
+  const progress = totalSets ? loggedCount / totalSets : 0;
+  const time = startedAt.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
 
-  const handleLogged = () => {
-    setStatus('Satz gespeichert. Weiter so!');
-  };
-
-  if (!services) {
-    return (
-      <View style={styles.container}>
-        <SkeletonList rows={5} height={64} />
-      </View>
-    );
-  }
+  const header = (
+    <>
+      <ScreenTitle title={trainingplanname || 'Workout'} accent={plate.color} subtitle={`Gestartet um ${time} Uhr`} />
+      {totalSets > 0 && (
+        <View style={styles.progress} accessibilityLabel={`${loggedCount} von ${totalSets} Sätzen erfasst`}>
+          <View style={styles.progressTrack}>
+            <View style={[styles.progressFill, { width: `${progress * 100}%`, backgroundColor: plate.color }]} />
+          </View>
+          <Text style={typography.muted}>
+            {loggedCount} von {totalSets} Sätzen
+          </Text>
+        </View>
+      )}
+      <Notice tone="error">{error}</Notice>
+    </>
+  );
 
   return (
-    <View style={styles.container}>
-      <View style={styles.headerRow}>
-        <Text style={styles.header}>Workout · Plan {trainingplanid}</Text>
-        <Text style={styles.subText}>Training-ID: {startedTrainingId}</Text>
-      </View>
-      {status && <Text style={styles.status}>{status}</Text>}
-      {error && <Text style={styles.errorText}>{error}</Text>}
-      {loading ? (
-        <SkeletonList rows={5} height={64} />
-      ) : (
-        <FlatList
-          data={exercises}
-          keyExtractor={(item) => `${item.id}-${item.setNumber}`}
-          renderItem={({ item }) => (
-            <ExerciseItem
-              item={item}
-              userid={userId}
-              excerciseid={item.id}
-              trainingplanid={trainingplanid}
-              startedtrainingid={startedTrainingId}
-              onLogged={handleLogged}
+    <KeyboardAvoidingView
+      style={styles.screen}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      keyboardVerticalOffset={90}
+    >
+      <FlatList
+        data={!services || loading ? [] : exercises}
+        keyExtractor={(item) => String(item.id)}
+        renderItem={({ item }) => (
+          <ExerciseItem
+            exercise={item}
+            plate={plate}
+            userid={userId}
+            trainingplanid={trainingplanid}
+            startedtrainingid={startedTrainingId}
+            onLogged={() => setLoggedCount((c) => c + 1)}
+          />
+        )}
+        ItemSeparatorComponent={() => <View style={{ height: spacing.md }} />}
+        ListHeaderComponent={header}
+        ListEmptyComponent={
+          !services || loading ? (
+            <SkeletonList rows={3} height={150} />
+          ) : (
+            <EmptyState
+              title="Keine Übungen im Plan"
+              description="Geh zurück zum Plan und füge Übungen hinzu."
+              actionLabel="Zurück zum Plan"
+              onAction={() => navigation.goBack()}
             />
-          )}
-          contentContainerStyle={{ paddingBottom: spacing.lg }}
-          ListEmptyComponent={
-            <View style={styles.empty}>
-              <Text style={styles.emptyText}>Keine Übungen in diesem Plan. Füge welche hinzu und starte dann das Workout.</Text>
-            </View>
-          }
-        />
+          )
+        }
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.content}
+        style={{ flex: 1 }}
+      />
+      {exercises.length > 0 && (
+        <View style={styles.dock}>
+          <Button
+            label={loggedCount === totalSets ? 'Workout abschließen' : 'Workout beenden'}
+            variant={loggedCount === totalSets ? 'primary' : 'secondary'}
+            onPress={() => navigation.goBack()}
+            accessibilityHint="Erfasste Sätze sind bereits gespeichert"
+          />
+        </View>
       )}
-    </View>
+    </KeyboardAvoidingView>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    padding: spacing.lg,
-    backgroundColor: palette.background,
-  },
-  headerRow: {
-    marginBottom: spacing.md,
-  },
-  header: {
-    fontSize: 22,
-    fontWeight: '800',
-    marginBottom: 4,
-    color: palette.text,
-  },
-  subText: {
-    ...typography.muted,
-  },
-  status: {
-    color: palette.success,
-    marginBottom: spacing.sm,
-  },
-  errorText: {
-    color: palette.danger,
-    marginBottom: spacing.sm,
-  },
-  empty: {
-    padding: spacing.md,
-    backgroundColor: palette.card,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: palette.border,
-  },
-  emptyText: {
-    ...typography.body,
+  screen: { flex: 1, backgroundColor: palette.chalk },
+  content: { padding: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.xl },
+  progress: { gap: 6, marginTop: -spacing.sm, marginBottom: spacing.lg },
+  progressTrack: { height: 6, borderRadius: 3, backgroundColor: palette.rule, overflow: 'hidden' },
+  progressFill: { height: 6, borderRadius: 3 },
+  dock: {
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.lg,
+    borderTopWidth: 1,
+    borderTopColor: palette.rule,
+    backgroundColor: palette.chalk,
   },
 });
 

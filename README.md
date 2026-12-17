@@ -5,7 +5,7 @@ Offline-first React-Native/Expo App zum Anlegen von Trainingsplaenen, Uebungen u
 ## Ueberblick
 - Offline-only: alle Daten liegen lokal in SQLite, kein Sync oder Backend.
 - Trainingsplaene anlegen/entfernen, Uebungen hinzufuegen oder wiederverwenden, Workouts starten und Saetze erfassen.
-- React Navigation Stack fuer die Screens, simples Theme in `src/ui/theme.js` und wiederverwendbare UI-Bausteine (`EmptyState`, `SkeletonList`).
+- React Navigation Stack fuer die Screens, Design-Tokens in `src/ui/theme.js` und wiederverwendbare UI-Bausteine in `src/ui/components`.
 
 ## Schnellstart
 1) Abhaengigkeiten: `npm install`
@@ -44,6 +44,12 @@ Infrastructure (DB, Migrations, TX)     -> src/infrastructure/db
 - Wenig Taps: haeufige Aktionen als primaere Buttons, bestehende Uebungen wiederverwenden statt duplizieren.
 - Offline-selbstbewusst: Texte betonen lokale Speicherung, keine Online-Abhaengigkeiten.
 - Touch-first: grosse Targets, hohe Kontraste, reduzierte Hierarchie.
+
+## Design
+- Ruhige Basis: Kreide-Weiss (`chalk`) als Hintergrund, Eisen-Schwarz (`iron`) fuer Text und primaere Buttons.
+- Farbe nur mit Bedeutung: die vier Hantelscheiben-Farben (Rot, Blau, Gelb, Gruen) markieren Trainingsplaene, und erfasste Saetze im Workout werden in der Farbe ihres Plans gefuellt.
+- Schrift: Barlow fuer Text, Barlow Condensed fuer Titel und Zahlen (Gewichte, Wiederholungen).
+- Tokens in `src/ui/theme.js`, Bausteine (`Button`, `Field`, `Notice`, `ScreenTitle`, `sheetRow`, ...) in `src/ui/components/ui.js`.
 
 ## Entwicklungstipps
 - Neuen Use-Case bauen: Port definieren (`src/domain/ports`), Repository-Funktion implementieren (`src/data/repositories`), Use-Case in `src/domain/usecases` anlegen, dann im Container verdrahten und in der UI via `useServices` konsumieren.

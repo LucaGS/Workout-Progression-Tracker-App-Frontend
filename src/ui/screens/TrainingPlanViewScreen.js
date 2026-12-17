@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity, StyleSheet, TextInput, Alert } from 'react-native';
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { View, Text, FlatList, Pressable, StyleSheet, Alert, KeyboardAvoidingView, Platform } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import EmptyState from '../components/EmptyState';
 import SkeletonList from '../components/SkeletonList';
-import { palette, spacing, radius, typography } from '../theme';
+import { Button, Field, Notice, PlateEdge, ScreenTitle, TextAction, sheetRow } from '../components/ui';
+import { palette, spacing, typography, plateFor } from '../theme';
 import { useServices } from '../../app/useServices';
 
 const TrainingPlanViewScreen = ({ route, navigation }) => {
@@ -15,7 +16,6 @@ const TrainingPlanViewScreen = ({ route, navigation }) => {
   const [status, setStatus] = useState(null);
   const [newPlanName, setNewPlanName] = useState('');
   const [showInput, setShowInput] = useState(false);
-  const nav = useNavigation();
   const services = useServices();
 
   const loadUserId = async () => {
@@ -33,12 +33,11 @@ const TrainingPlanViewScreen = ({ route, navigation }) => {
     }
     setLoading(true);
     setError(null);
-    setStatus(null);
     try {
       const plans = await services.trainingPlans.list.execute(id);
       setTrainingPlans(plans);
     } catch (loadError) {
-      setError(loadError.message || 'Konnte Trainingspläne nicht laden.');
+      setError(loadError.message || 'Trainingspläne konnten nicht geladen werden. Starte die App neu.');
     } finally {
       setLoading(false);
     }
@@ -56,226 +55,189 @@ const TrainingPlanViewScreen = ({ route, navigation }) => {
     }, [userId, services]),
   );
 
-  const handleTrainingPlanPress = (trainingPlan) => {
+  const openPlan = (trainingPlan, plateIndex) => {
+    setStatus(null);
     navigation.navigate('TrainingPlanScreen', {
       trainingplanid: trainingPlan.id,
       trainingplanname: trainingPlan.name,
-      userId: userId,
+      plateIndex,
+      userId,
     });
   };
 
   const addTrainingPlan = async () => {
     if (!newPlanName.trim()) {
-      Alert.alert('Hinweis', 'Bitte gib deinem Training einen Namen.');
+      Alert.alert('Name fehlt', 'Gib dem Plan einen Namen, zum Beispiel „Push“ oder „Ganzkörper A“.');
       return;
     }
 
     try {
       const ensuredUserId = userId || (await loadUserId());
       if (!ensuredUserId) {
-        Alert.alert('Fehler', 'Kein Nutzer angelegt. Bitte App neu starten.');
+        Alert.alert('Kein Profil gefunden', 'Starte die App neu, damit ein lokales Profil angelegt wird.');
         return;
       }
-      await services.trainingPlans.create.execute({ userId: ensuredUserId, name: newPlanName.trim() });
+      const name = newPlanName.trim();
+      await services.trainingPlans.create.execute({ userId: ensuredUserId, name });
       await fetchTrainingPlans();
       setNewPlanName('');
       setShowInput(false);
-      setStatus('Training gespeichert. Alles bleibt offline.');
+      setStatus(`„${name}“ angelegt.`);
     } catch (createError) {
-      Alert.alert('Fehler', createError.message || 'Training konnte nicht angelegt werden.');
+      Alert.alert('Plan nicht angelegt', createError.message || 'Versuche es noch einmal.');
     }
   };
 
-  const deleteTrainingPlan = async (trainingPlanId) => {
+  const deleteTrainingPlan = (plan) => {
     Alert.alert(
-      'Training entfernen',
-      'Soll dieses Training gelöscht werden? Daten bleiben lokal bis du sie entfernst.',
+      `„${plan.name}“ löschen?`,
+      'Der Plan verschwindet aus der Liste. Deine erfassten Sätze bleiben gespeichert.',
       [
         { text: 'Abbrechen', style: 'cancel' },
         {
-          text: 'Entfernen',
+          text: 'Löschen',
           style: 'destructive',
           onPress: async () => {
             try {
-              await services.trainingPlans.remove.execute(trainingPlanId);
+              await services.trainingPlans.remove.execute(plan.id);
               await fetchTrainingPlans();
-              setStatus('Training entfernt. Daten bleiben lokal archiviert.');
+              setStatus(`„${plan.name}“ gelöscht.`);
             } catch (deleteError) {
-              Alert.alert('Fehler', deleteError.message || 'Löschen nicht möglich.');
+              Alert.alert('Plan nicht gelöscht', deleteError.message || 'Versuche es noch einmal.');
             }
           },
         },
       ],
-      { cancelable: false },
     );
   };
 
-  if (!services) {
+  const count = trainingPlans.length;
+  const subtitle = loading || !services ? ' ' : count === 1 ? '1 Plan auf diesem Gerät' : `${count} Pläne auf diesem Gerät`;
+
+  const header = (
+    <>
+      <ScreenTitle
+        title="Trainingspläne"
+        subtitle={subtitle}
+        right={<TextAction label="Einstellungen" onPress={() => navigation.navigate('Settings')} />}
+      />
+      <Notice>{status}</Notice>
+      <Notice tone="error">{error}</Notice>
+    </>
+  );
+
+  const renderPlan = ({ item, index }) => {
+    const plate = plateFor(index);
     return (
-      <View style={styles.container}>
-        <SkeletonList rows={4} height={54} />
+      <View style={[sheetRow(index, trainingPlans.length), styles.row]}>
+        <Pressable
+          onPress={() => openPlan(item, index)}
+          accessibilityRole="button"
+          accessibilityHint="Öffnet den Plan"
+          style={({ pressed }) => [styles.rowMain, pressed && { opacity: 0.6 }]}
+        >
+          <PlateEdge color={plate.color} />
+          <Text style={styles.planName} numberOfLines={2}>
+            {item.name}
+          </Text>
+        </Pressable>
+        <TextAction
+          label="Löschen"
+          tone="muted"
+          accessibilityLabel={`${item.name} löschen`}
+          onPress={() => deleteTrainingPlan(item)}
+        />
       </View>
+    );
+  };
+
+  let body;
+  if (!services || loading) {
+    body = <SkeletonList rows={4} height={64} />;
+  } else if (count === 0) {
+    body = (
+      <EmptyState
+        title="Noch kein Trainingsplan"
+        description="Ein Plan bündelt deine Übungen. Leg einen an und starte dein erstes Workout."
+      />
     );
   }
 
   return (
-    <View style={styles.container}>
-      <View style={styles.header}>
-        <View>
-          <Text style={styles.headerTitle}>Deine Trainings</Text>
-          <Text style={styles.subTitle}>Offline gespeichert · Sofort verfügbar</Text>
-        </View>
-        <TouchableOpacity style={styles.settingsButton} onPress={() => nav.navigate('Settings')}>
-          <Text style={styles.settingsText}>Einstellungen</Text>
-        </TouchableOpacity>
-      </View>
+    <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={90}>
+      <FlatList
+        data={body ? [] : trainingPlans}
+        keyExtractor={(item) => item.id.toString()}
+        renderItem={renderPlan}
+        ListHeaderComponent={header}
+        ListEmptyComponent={body}
+        contentContainerStyle={styles.content}
+        style={{ flex: 1 }}
+        keyboardShouldPersistTaps="handled"
+        extraData={status}
+      />
 
-      {status && <Text style={styles.statusText}>{status}</Text>}
-      {error && <Text style={styles.errorText}>{error}</Text>}
-
-      {loading ? (
-        <SkeletonList rows={4} height={54} />
-      ) : trainingPlans.length === 0 ? (
-        <EmptyState
-          title="Noch keine Trainingspläne"
-          description="Lege deinen ersten Plan an, um Übungen zu bündeln und Workouts zu starten."
-          actionLabel="Training anlegen"
-          onAction={() => setShowInput(true)}
-        />
-      ) : (
-        <FlatList
-          data={trainingPlans}
-          keyExtractor={(item) => item.id.toString()}
-          renderItem={({ item }) => (
-            <View style={styles.item}>
-              <TouchableOpacity onPress={() => handleTrainingPlanPress(item)} style={styles.itemContent}>
-                <Text style={styles.itemText}>{item.name}</Text>
-                <Text style={styles.itemSub}>Sofort offline verfügbar</Text>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={() => deleteTrainingPlan(item.id)} style={styles.deleteButton}>
-                <Text style={styles.deleteButtonText}>Entfernen</Text>
-              </TouchableOpacity>
+      <View style={styles.dock}>
+        {showInput ? (
+          <View style={{ gap: spacing.sm }}>
+            <Field
+              label="Name des Plans"
+              placeholder="z. B. Push, Pull, Beine"
+              value={newPlanName}
+              onChangeText={setNewPlanName}
+              onSubmitEditing={addTrainingPlan}
+              returnKeyType="done"
+              autoFocus
+            />
+            <View style={styles.dockRow}>
+              <Button
+                label="Abbrechen"
+                variant="secondary"
+                style={{ flex: 1 }}
+                onPress={() => {
+                  setShowInput(false);
+                  setNewPlanName('');
+                }}
+              />
+              <Button label="Plan anlegen" style={{ flex: 2 }} onPress={addTrainingPlan} />
             </View>
-          )}
-          contentContainerStyle={{ paddingBottom: spacing.lg }}
-        />
-      )}
-
-      {showInput && (
-        <>
-          <TextInput
-            style={styles.input}
-            placeholder="Name des Trainings"
-            value={newPlanName}
-            onChangeText={setNewPlanName}
-            placeholderTextColor="#9ca3af"
-          />
-          <TouchableOpacity style={styles.addButton} onPress={addTrainingPlan}>
-            <Text style={styles.buttonText}>Training speichern</Text>
-          </TouchableOpacity>
-        </>
-      )}
-
-      <TouchableOpacity style={styles.addButton} onPress={() => setShowInput(!showInput)}>
-        <Text style={styles.buttonText}>{showInput ? 'Abbrechen' : 'Training anlegen'}</Text>
-      </TouchableOpacity>
-    </View>
+          </View>
+        ) : (
+          <Button label="Neuer Plan" onPress={() => setShowInput(true)} disabled={!services} />
+        )}
+      </View>
+    </KeyboardAvoidingView>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    padding: spacing.lg,
-    backgroundColor: palette.background,
-  },
-  header: {
+  screen: { flex: 1, backgroundColor: palette.chalk },
+  content: { padding: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.xl },
+  row: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: spacing.md,
+    gap: spacing.md,
+    paddingRight: spacing.md,
   },
-  subTitle: {
-    ...typography.muted,
-  },
-  headerTitle: {
-    fontSize: 28,
-    fontWeight: '800',
-    color: palette.text,
-  },
-  settingsButton: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    backgroundColor: palette.primarySoft,
-    borderRadius: radius.md,
-  },
-  settingsText: {
-    color: palette.primary,
-    fontWeight: '600',
-  },
-  input: {
-    height: 50,
-    borderColor: palette.border,
-    borderWidth: 1,
-    paddingHorizontal: 10,
-    marginBottom: spacing.sm,
-    borderRadius: radius.md,
-    backgroundColor: '#fff',
-  },
-  item: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    padding: spacing.md,
-    marginVertical: 6,
-    backgroundColor: palette.card,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: palette.border,
-  },
-  itemContent: {
+  rowMain: {
     flex: 1,
-    justifyContent: 'center',
-    gap: 4,
-  },
-  itemText: {
-    fontSize: 18,
-    fontWeight: '700',
-  },
-  itemSub: {
-    ...typography.muted,
-  },
-  deleteButton: {
-    backgroundColor: '#fee2e2',
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: radius.md,
-    alignSelf: 'center',
-  },
-  deleteButtonText: {
-    color: palette.danger,
-    fontWeight: '700',
-  },
-  errorText: {
-    color: palette.danger,
-    textAlign: 'center',
-    marginBottom: spacing.sm,
-  },
-  statusText: {
-    color: palette.success,
-    marginBottom: spacing.sm,
-  },
-  addButton: {
-    marginVertical: spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
     paddingVertical: spacing.md,
-    backgroundColor: palette.primary,
-    borderRadius: radius.lg,
-    alignItems: 'center',
+    paddingLeft: spacing.md,
+    minHeight: 76,
   },
-  buttonText: {
-    color: '#fff',
-    fontSize: 18,
-    fontWeight: 'bold',
+  planName: { ...typography.heading, flex: 1 },
+  dock: {
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.lg,
+    borderTopWidth: 1,
+    borderTopColor: palette.rule,
+    backgroundColor: palette.chalk,
   },
+  dockRow: { flexDirection: 'row', gap: spacing.sm },
 });
 
 export default TrainingPlanViewScreen;
