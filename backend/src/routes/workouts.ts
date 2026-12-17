@@ -1,8 +1,8 @@
-const express = require('express');
-const { query } = require('../db');
-const { wrap, badRequest, notFound, checkUuidParams, isUuid, toInt, toNum } = require('../util');
+import { Router } from 'express';
+import { query } from '../db';
+import { wrap, badRequest, notFound, checkUuidParams, isUuid, toInt, toNum } from '../util';
 
-const router = express.Router();
+const router = Router();
 router.param('workoutId', (req, res, next) => checkUuidParams(req, res, next));
 
 const WORKOUT_COLS = `w.id, w.training_plan_id AS "trainingPlanId", w.started_at AS "startedAt",
@@ -10,7 +10,7 @@ const WORKOUT_COLS = `w.id, w.training_plan_id AS "trainingPlanId", w.started_at
 const SET_COLS = `s.id, s.workout_id AS "workoutId", s.exercise_id AS "exerciseId",
   s.set_number AS "setNumber", s.reps, s.weight, s.created_at AS "createdAt"`;
 
-const loadWorkout = async (userId, workoutId) => {
+const loadWorkout = async (userId: string, workoutId: string | string[]) => {
   const { rows } = await query(
     `SELECT ${WORKOUT_COLS} FROM workouts w WHERE w.id = $1 AND w.user_id = $2 AND w.deleted_at IS NULL`,
     [workoutId, userId],
@@ -118,4 +118,4 @@ router.delete('/:workoutId/sets/:setId', checkUuidParams, wrap(async (req, res) 
   res.status(204).end();
 }));
 
-module.exports = router;
+export default router;

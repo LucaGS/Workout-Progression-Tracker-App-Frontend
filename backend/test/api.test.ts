@@ -1,22 +1,25 @@
 // Integration test: requires DATABASE_URL pointing to a disposable Postgres.
-const { test, before, after } = require('node:test');
-const assert = require('node:assert');
+import { test, before, after } from 'node:test';
+import assert from 'node:assert';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import type { Pool } from 'pg';
 
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-secret';
 const skip = !process.env.DATABASE_URL;
 
-let server;
-let base;
-let pool;
+let server: Server;
+let base: string;
+let pool: Pool;
 
 before(async () => {
   if (skip) return;
-  const db = require('../src/db');
+  const db = await import('../src/db');
   pool = db.pool;
   await db.migrate();
-  const { createApp } = require('../src/app');
+  const { createApp } = await import('../src/app');
   server = createApp().listen(0);
-  base = `http://127.0.0.1:${server.address().port}`;
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 
 after(async () => {
@@ -25,7 +28,8 @@ after(async () => {
   await pool.end();
 });
 
-const call = async (method, path, body, token) => {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const call = async (method: string, path: string, body?: unknown, token?: string): Promise<{ status: number; body: any }> => {
   const res = await fetch(base + path, {
     method,
     headers: {

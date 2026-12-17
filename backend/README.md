@@ -1,15 +1,18 @@
 # Workout Tracker Backend
 
-Einfaches REST-Backend (Node.js, Express, PostgreSQL) fuer die Workout-Progression-Tracker-App.
+Einfaches REST-Backend (TypeScript, Node.js, Express, PostgreSQL) fuer die Workout-Progression-Tracker-App.
 Das Datenmodell spiegelt die lokale SQLite-DB der App (Trainingsplaene, Uebungen, Workouts, Saetze).
 
 ## Lokal starten
 ```bash
 cd backend
 npm install
-DATABASE_URL=postgres://user:pass@localhost:5432/workouts JWT_SECRET=dev npm start
+# Entwicklung mit Auto-Reload
+DATABASE_URL=postgres://user:pass@localhost:5432/workouts JWT_SECRET=dev npm run dev
+# Produktion
+npm run build && npm start
 ```
-Das Schema wird beim Start automatisch angelegt (`src/db.js`).
+Das Schema wird beim Start automatisch angelegt (`src/db.ts`). Typpruefung: `npm run typecheck`.
 
 ## Umgebungsvariablen
 | Variable | Beschreibung |

@@ -1,10 +1,10 @@
-const express = require('express');
-const bcrypt = require('bcryptjs');
-const { query } = require('../db');
-const { signToken, requireAuth } = require('../auth');
-const { wrap, badRequest, HttpError } = require('../util');
+import { Router } from 'express';
+import bcrypt from 'bcryptjs';
+import { query } from '../db';
+import { signToken, requireAuth } from '../auth';
+import { wrap, badRequest, HttpError } from '../util';
 
-const router = express.Router();
+const router = Router();
 
 const USER_COLS = 'id, name, mail, created_at AS "createdAt"';
 
@@ -20,7 +20,7 @@ router.post('/signup', wrap(async (req, res) => {
     );
     res.status(201).json({ token: signToken(rows[0]), user: rows[0] });
   } catch (err) {
-    if (err.code === '23505') throw new HttpError(409, 'E-Mail ist bereits registriert');
+    if ((err as { code?: string }).code === '23505') throw new HttpError(409, 'E-Mail ist bereits registriert');
     throw err;
   }
 }));
@@ -46,4 +46,4 @@ router.get('/me', requireAuth, wrap(async (req, res) => {
   res.json(rows[0]);
 }));
 
-module.exports = router;
+export default router;

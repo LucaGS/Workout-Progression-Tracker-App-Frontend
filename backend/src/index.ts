@@ -1,5 +1,5 @@
-const { createApp } = require('./app');
-const { migrate, pool } = require('./db');
+import { createApp } from './app';
+import { migrate, pool } from './db';
 
 const port = Number(process.env.PORT) || 3000;
 

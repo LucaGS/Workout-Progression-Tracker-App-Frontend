@@ -1,13 +1,13 @@
-const express = require('express');
-const { query } = require('../db');
-const { wrap, badRequest, notFound, checkUuidParams, isUuid, toInt } = require('../util');
-const { EXERCISE_COLS } = require('./exercises');
+import { Router } from 'express';
+import { query } from '../db';
+import { wrap, badRequest, notFound, checkUuidParams, isUuid, toInt } from '../util';
+import { EXERCISE_COLS } from './exercises';
 
-const router = express.Router();
+const router = Router();
 
 const PLAN_COLS = `p.id, p.name, p.created_at AS "createdAt", p.updated_at AS "updatedAt"`;
 
-const loadPlan = async (userId, planId) => {
+const loadPlan = async (userId: string, planId: string | string[]) => {
   const { rows } = await query(
     `SELECT ${PLAN_COLS} FROM training_plans p WHERE p.id = $1 AND p.user_id = $2 AND p.deleted_at IS NULL`,
     [planId, userId],
@@ -145,4 +145,4 @@ router.delete('/:planId/exercises/:exerciseId', wrap(async (req, res) => {
   res.status(204).end();
 }));
 
-module.exports = router;
+export default router;

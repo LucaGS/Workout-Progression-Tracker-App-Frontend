@@ -1,10 +1,10 @@
-const express = require('express');
-const { query } = require('../db');
-const { wrap, badRequest, notFound, checkUuidParams, toInt } = require('../util');
+import { Router } from 'express';
+import { query } from '../db';
+import { wrap, badRequest, notFound, checkUuidParams, toInt } from '../util';
 
-const EXERCISE_COLS = `e.id, e.name, e.sets, e.created_at AS "createdAt", e.updated_at AS "updatedAt"`;
+export const EXERCISE_COLS = `e.id, e.name, e.sets, e.created_at AS "createdAt", e.updated_at AS "updatedAt"`;
 
-const router = express.Router();
+const router = Router();
 router.param('exerciseId', (req, res, next) => checkUuidParams(req, res, next));
 
 router.get('/', wrap(async (req, res) => {
@@ -60,5 +60,4 @@ router.get('/:exerciseId/history', wrap(async (req, res) => {
   res.json(rows);
 }));
 
-module.exports = router;
-module.exports.EXERCISE_COLS = EXERCISE_COLS;
+export default router;

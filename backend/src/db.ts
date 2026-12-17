@@ -1,18 +1,19 @@
-const { Pool } = require('pg');
+import { Pool, QueryResultRow } from 'pg';
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) {
   throw new Error('DATABASE_URL ist nicht gesetzt');
 }
 
-const pool = new Pool({
+export const pool = new Pool({
   connectionString,
   ssl: process.env.PGSSL === 'true' ? { rejectUnauthorized: false } : false,
 });
 
-const query = (text, params) => pool.query(text, params);
+export const query = <T extends QueryResultRow = any>(text: string, params?: unknown[]) =>
+  pool.query<T>(text, params);
 
-const migrate = async () => {
+export const migrate = async (): Promise<void> => {
   await query(`
     CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
@@ -81,4 +82,3 @@ const migrate = async () => {
   `);
 };
 
-module.exports = { pool, query, migrate };
