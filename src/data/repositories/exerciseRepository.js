@@ -2,9 +2,20 @@ import { v4 as uuidv4 } from 'uuid';
 import { getDb } from '../../infrastructure/db/connection';
 import { runInTransaction } from '../../infrastructure/db/transactions';
 import { nowIsoString } from '../../utils/dates';
+import { notifyLocalChange } from '../../sync/changes';
 
-const SYNCED = 'synced';
-const PENDING_DELETE = 'pending_delete';
+// Local writes stay 'pending' until the background sync has sent them to the backend.
+const PENDING = 'pending';
+
+const linkToPlan = (db, { trainingPlanId, exerciseId, timestamp }) =>
+  db.runAsync(
+    `
+    INSERT INTO training_plan_exercises (id, trainingPlanId, exerciseId, createdAt, updatedAt, deletedAt, syncStatus)
+    VALUES (?, ?, ?, ?, ?, NULL, ?)
+    ON CONFLICT(trainingPlanId, exerciseId) DO UPDATE SET deletedAt = NULL, updatedAt = excluded.updatedAt, syncStatus = excluded.syncStatus
+  `,
+    [uuidv4(), trainingPlanId, exerciseId, timestamp, timestamp, PENDING],
+  );
 
 export const makeExerciseRepository = () => ({
   listForPlan: async ({ userId, trainingPlanId }) => {
@@ -14,7 +25,7 @@ export const makeExerciseRepository = () => ({
       SELECT ex.*
       FROM exercises ex
       JOIN training_plan_exercises map ON map.exerciseId = ex.id
-      WHERE ex.userId = ? AND map.trainingPlanId = ? AND ex.deletedAt IS NULL
+      WHERE ex.userId = ? AND map.trainingPlanId = ? AND map.deletedAt IS NULL AND ex.deletedAt IS NULL
       ORDER BY ex.updatedAt DESC
     `,
       [userId, trainingPlanId],
@@ -41,30 +52,19 @@ export const makeExerciseRepository = () => ({
           timestamp,
           null,
           null,
-          SYNCED,
+          PENDING,
         ],
       );
-      await db.runAsync(
-        `
-        INSERT OR IGNORE INTO training_plan_exercises (id, trainingPlanId, exerciseId, createdAt)
-        VALUES (?, ?, ?, ?)
-      `,
-        [uuidv4(), trainingPlanId, id, timestamp],
-      );
+      await linkToPlan(db, { trainingPlanId, exerciseId: id, timestamp });
     });
+    notifyLocalChange();
     return { id, trainingPlanId, userId, name, sets: Number(sets) || 0 };
   },
 
   addExistingToPlan: async ({ trainingPlanId, exerciseId }) => {
     const db = await getDb();
-    const timestamp = nowIsoString();
-    await db.runAsync(
-      `
-      INSERT OR IGNORE INTO training_plan_exercises (id, trainingPlanId, exerciseId, createdAt)
-      VALUES (?, ?, ?, ?)
-    `,
-      [uuidv4(), trainingPlanId, exerciseId, timestamp],
-    );
+    await linkToPlan(db, { trainingPlanId, exerciseId, timestamp: nowIsoString() });
+    notifyLocalChange();
   },
 
   softDelete: async (id) => {
@@ -72,11 +72,12 @@ export const makeExerciseRepository = () => ({
     await runInTransaction(async (db) => {
       await db.runAsync('UPDATE exercises SET deletedAt = ?, syncStatus = ?, updatedAt = ? WHERE id = ?', [
         timestamp,
-        PENDING_DELETE,
+        PENDING,
         timestamp,
         id,
       ]);
     });
+    notifyLocalChange();
   },
 
   listAvailableForPlan: async ({ userId, trainingPlanId }) => {
@@ -88,7 +89,7 @@ export const makeExerciseRepository = () => ({
       WHERE ex.userId = ?
         AND ex.deletedAt IS NULL
         AND ex.id NOT IN (
-          SELECT exerciseId FROM training_plan_exercises WHERE trainingPlanId = ?
+          SELECT exerciseId FROM training_plan_exercises WHERE trainingPlanId = ? AND deletedAt IS NULL
         )
       ORDER BY ex.name ASC
     `,

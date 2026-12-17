@@ -6,11 +6,12 @@ import authRoutes from './routes/auth';
 import trainingPlanRoutes from './routes/trainingPlans';
 import exerciseRoutes from './routes/exercises';
 import workoutRoutes from './routes/workouts';
+import syncRoutes from './routes/sync';
 
 export const createApp = () => {
   const app = express();
   app.use(cors());
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '5mb' }));
 
   app.get('/', (_req, res) => res.json({ name: 'workout-tracker-backend', status: 'ok' }));
   app.get('/health', async (_req, res) => {
@@ -26,6 +27,7 @@ export const createApp = () => {
   app.use('/api/training-plans', requireAuth, trainingPlanRoutes);
   app.use('/api/exercises', requireAuth, exerciseRoutes);
   app.use('/api/workouts', requireAuth, workoutRoutes);
+  app.use('/api/sync', requireAuth, syncRoutes);
 
   app.use((_req, res) => res.status(404).json({ error: 'Route nicht gefunden' }));
 

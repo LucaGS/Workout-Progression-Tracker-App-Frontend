@@ -6,6 +6,7 @@ import SkeletonList from '../components/SkeletonList';
 import { Button, Field, Notice, ScreenTitle, SectionLabel, TextAction, sheetRow } from '../components/ui';
 import { palette, spacing, radius, typography, fonts, plateForPlan } from '../theme';
 import { useServices } from '../../app/useServices';
+import { useRemoteChanges } from '../../sync/useRemoteChanges';
 
 const setsLabel = (n) => (Number(n) === 1 ? '1 Satz' : `${n} Sätze`);
 
@@ -34,9 +35,9 @@ const TrainingPlanScreen = ({ route, navigation }) => {
   const exerciseNameInputRef = useRef(null);
   const listRef = useRef(null);
 
-  const fetchExercises = async () => {
+  const fetchExercises = async ({ silent = false } = {}) => {
     if (!services) return;
-    setLoading(true);
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const data = await services.exercises.listForPlan.execute({ userId, trainingPlanId: trainingplanid });
@@ -61,6 +62,8 @@ const TrainingPlanScreen = ({ route, navigation }) => {
       fetchExercises();
     }, [userId, trainingplanid, services]),
   );
+
+  useRemoteChanges(() => fetchExercises({ silent: true }));
 
   if (!services) {
     return (

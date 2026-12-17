@@ -22,8 +22,13 @@ import WorkoutScreen from './src/ui/screens/WorkoutScreen';
 import PastWorkoutScreen from './src/ui/screens/PastWorkoutScreen';
 import PastExcercisesScreen from './src/ui/screens/PastExcerciseScreen';
 import SettingsScreen from './src/ui/screens/SettingsScreen';
-import { getOrCreateLocalUser } from './src/repositories/usersRepository';
+import { v4 as uuidv4 } from 'uuid';
 import { getDb } from './src/infrastructure/db/connection';
+import { restoreSession, subscribeSession, getSession } from './src/services/session';
+import { configureSync } from './src/sync/syncEngine';
+import { startBackgroundSync, stopBackgroundSync } from './src/sync/syncScheduler';
+
+configureSync({ newId: uuidv4 });
 
 const Stack = createStackNavigator();
 
@@ -57,21 +62,30 @@ const App = () => {
     BarlowCondensed_600SemiBold,
     BarlowCondensed_700Bold,
   });
-  const [initialRoute, setInitialRoute] = useState('Welcome');
-  const [loading, setLoading] = useState(true);
+  const [dbReady, setDbReady] = useState(false);
+  const [session, setSession] = useState(getSession());
 
   useEffect(() => {
+    const unsubscribe = subscribeSession(setSession);
     const initialize = async () => {
       await getDb();
-      await getOrCreateLocalUser();
-      setInitialRoute('TrainingPlanViewScreen');
-      setLoading(false);
+      setDbReady(true);
+      await restoreSession();
     };
-
     initialize();
+    return unsubscribe;
   }, []);
 
-  if (loading || !fontsLoaded) {
+  // A user account is required. Once signed in, everything runs on the local
+  // SQLite cache and changes are synced with the backend in the background.
+  const signedIn = session.status === 'signedIn';
+  useEffect(() => {
+    if (!signedIn) return undefined;
+    startBackgroundSync();
+    return stopBackgroundSync;
+  }, [signedIn, session.user?.id]);
+
+  if (!dbReady || session.status === 'loading' || !fontsLoaded) {
     return (
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: palette.chalk }}>
         <ActivityIndicator color={palette.iron} />
@@ -82,16 +96,25 @@ const App = () => {
   return (
     <NavigationContainer theme={navTheme}>
       <StatusBar style="dark" />
-      <Stack.Navigator initialRouteName={initialRoute} screenOptions={screenOptions}>
-        <Stack.Screen name="Welcome" component={WelcomeScreen} options={{ headerShown: false }} />
-        <Stack.Screen name="Login" component={LoginScreen} />
-        <Stack.Screen name="Signup" component={SignupScreen} />
-        <Stack.Screen name="TrainingPlanScreen" component={TrainingPlanScreen} />
-        <Stack.Screen name="TrainingPlanViewScreen" component={TrainingPlanViewScreen} />
-        <Stack.Screen name="WorkoutScreen" component={WorkoutScreen} />
-        <Stack.Screen name="PastWorkoutScreen" component={PastWorkoutScreen} />
-        <Stack.Screen name="PastExcercisesScreen" component={PastExcercisesScreen} />
-        <Stack.Screen name="Settings" component={SettingsScreen} />
+      <Stack.Navigator screenOptions={screenOptions}>
+        {signedIn ? (
+          <>
+            <Stack.Screen name="TrainingPlanViewScreen" component={TrainingPlanViewScreen} />
+            <Stack.Screen name="TrainingPlanScreen" component={TrainingPlanScreen} />
+            <Stack.Screen name="WorkoutScreen" component={WorkoutScreen} />
+            <Stack.Screen name="PastWorkoutScreen" component={PastWorkoutScreen} />
+            <Stack.Screen name="PastExcercisesScreen" component={PastExcercisesScreen} />
+            <Stack.Screen name="Settings" component={SettingsScreen} />
+          </>
+        ) : (
+          <>
+            {session.expired ? null : (
+              <Stack.Screen name="Welcome" component={WelcomeScreen} options={{ headerShown: false }} />
+            )}
+            <Stack.Screen name="Login" component={LoginScreen} />
+            <Stack.Screen name="Signup" component={SignupScreen} />
+          </>
+        )}
       </Stack.Navigator>
     </NavigationContainer>
   );

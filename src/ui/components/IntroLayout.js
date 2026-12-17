@@ -6,7 +6,7 @@ import { palette, plates, spacing, typography } from '../theme';
 
 // A loaded barbell, drawn from the four plate colours. Heaviest plates sit
 // closest to the collar, like on a real bar.
-const Barbell = () => {
+export const Barbell = () => {
   const side = [...plates].reverse(); // 10, 15, 20, 25 from outside in
   const heights = [70, 96, 122, 148];
   const renderSide = (mirror) =>
@@ -27,7 +27,7 @@ const Barbell = () => {
   );
 };
 
-const IntroLayout = ({ title, text, actionLabel, onAction }) => (
+const IntroLayout = ({ title, text, actionLabel, onAction, secondaryLabel, onSecondary }) => (
   <SafeAreaView style={styles.screen}>
     <View style={styles.art}>
       <Barbell />
@@ -38,7 +38,10 @@ const IntroLayout = ({ title, text, actionLabel, onAction }) => (
       </Text>
       <Text style={[typography.body, styles.text]}>{text}</Text>
     </View>
-    <Button label={actionLabel} onPress={onAction} />
+    <View style={styles.actions}>
+      <Button label={actionLabel} onPress={onAction} />
+      {secondaryLabel ? <Button label={secondaryLabel} variant="secondary" onPress={onSecondary} /> : null}
+    </View>
   </SafeAreaView>
 );
 
@@ -58,6 +61,7 @@ const styles = StyleSheet.create({
   copy: { gap: spacing.sm, marginBottom: spacing.xl },
   title: { fontSize: 48, lineHeight: 50 },
   text: { color: palette.slate, maxWidth: 360 },
+  actions: { gap: spacing.sm },
 });
 
 export default IntroLayout;

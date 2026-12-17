@@ -153,6 +153,48 @@ export const migrations = [
       }
     },
   },
+  {
+    version: 3,
+    name: 'prepare-backend-sync',
+    up: async (db) => {
+      // Exercises belong to the user, plans only reference them through training_plan_exercises
+      // (same as on the server). Rebuild the table so trainingPlanId becomes optional.
+      // Foreign keys must be off, otherwise DROP TABLE would cascade into exercise_sets.
+      await db.execAsync('PRAGMA foreign_keys = OFF;');
+      try {
+        await db.execAsync(`
+          CREATE TABLE exercises_v3 (
+            id TEXT PRIMARY KEY NOT NULL,
+            remoteId TEXT,
+            trainingPlanId TEXT,
+            userId TEXT NOT NULL,
+            name TEXT NOT NULL,
+            sets INTEGER DEFAULT 0,
+            createdAt TEXT NOT NULL,
+            updatedAt TEXT NOT NULL,
+            deletedAt TEXT,
+            lastSyncedAt TEXT,
+            syncStatus TEXT NOT NULL,
+            FOREIGN KEY (userId) REFERENCES users(id) ON DELETE CASCADE
+          );
+          INSERT INTO exercises_v3 SELECT id, remoteId, trainingPlanId, userId, name, sets, createdAt, updatedAt,
+            deletedAt, lastSyncedAt, syncStatus FROM exercises;
+          DROP TABLE exercises;
+          ALTER TABLE exercises_v3 RENAME TO exercises;
+          CREATE INDEX IF NOT EXISTS idx_exercises_user ON exercises(userId);
+          CREATE INDEX IF NOT EXISTS idx_exercises_sync ON exercises(syncStatus);
+
+          ALTER TABLE training_plan_exercises ADD COLUMN updatedAt TEXT;
+          ALTER TABLE training_plan_exercises ADD COLUMN deletedAt TEXT;
+          ALTER TABLE training_plan_exercises ADD COLUMN syncStatus TEXT NOT NULL DEFAULT 'pending';
+          UPDATE training_plan_exercises SET updatedAt = createdAt WHERE updatedAt IS NULL;
+          CREATE INDEX IF NOT EXISTS idx_tpe_sync ON training_plan_exercises(syncStatus);
+        `);
+      } finally {
+        await db.execAsync('PRAGMA foreign_keys = ON;');
+      }
+    },
+  },
 ];
 
 export const runMigrations = async (db) => {

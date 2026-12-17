@@ -20,7 +20,7 @@ import {
   makeListPastWorkouts,
   makeGetExerciseHistory,
 } from '../domain/usecases/workouts';
-import { getOrCreateLocalUser } from '../repositories/usersRepository';
+import { getCurrentUserId } from '../services/session';
 
 let containerPromise = null;
 
@@ -51,7 +51,7 @@ const buildContainer = async () => {
       historyByExercise: makeGetExerciseHistory(workoutRepo),
     },
     users: {
-      getOrCreateLocalUser,
+      getCurrentUserId,
     },
   };
 

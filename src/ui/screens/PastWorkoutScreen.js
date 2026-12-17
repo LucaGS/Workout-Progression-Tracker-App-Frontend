@@ -6,6 +6,7 @@ import { Notice, ScreenTitle } from '../components/ui';
 import { palette, spacing, radius, typography, fonts, plateForPlan } from '../theme';
 import { formatDayHeading, formatTime, formatKg } from '../../utils/dates';
 import { useServices } from '../../app/useServices';
+import { useRemoteChanges } from '../../sync/useRemoteChanges';
 
 const PastWorkoutScreen = ({ route, navigation }) => {
   const { userId, trainingPlanId, plateIndex } = route.params;
@@ -14,11 +15,13 @@ const PastWorkoutScreen = ({ route, navigation }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const services = useServices();
+  const [reloadKey, setReloadKey] = useState(0);
+  useRemoteChanges(() => setReloadKey((k) => k + 1));
 
   useEffect(() => {
     if (!services) return;
     const fetchPastWorkouts = async () => {
-      setLoading(true);
+      if (reloadKey === 0) setLoading(true);
       setError(null);
       try {
         const data = await services.workouts.listPast.execute({ userId, trainingPlanId });
@@ -30,7 +33,7 @@ const PastWorkoutScreen = ({ route, navigation }) => {
       }
     };
     fetchPastWorkouts();
-  }, [userId, trainingPlanId, services]);
+  }, [userId, trainingPlanId, services, reloadKey]);
 
   const planName = pastWorkouts[0]?.trainingPlanName;
 

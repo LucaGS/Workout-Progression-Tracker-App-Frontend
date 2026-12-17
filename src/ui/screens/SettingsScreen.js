@@ -1,102 +1,92 @@
-import React, { useCallback, useState } from 'react';
-import { StyleSheet, Text, View, ScrollView, KeyboardAvoidingView, Platform } from 'react-native';
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
-import { getOrCreateLocalUser, getUserById, updateUserCredentialsForSync, clearCurrentUser } from '../../repositories/usersRepository';
-import { Button, Field, Notice, ScreenTitle, SectionLabel } from '../components/ui';
+import React, { useEffect, useState } from 'react';
+import { StyleSheet, Text, View, ScrollView, Alert } from 'react-native';
+import { getSession, logout } from '../../services/session';
+import { countPendingChanges, getSyncStatus, subscribeSyncStatus, syncNow } from '../../sync/syncEngine';
+import { Button, Notice, ScreenTitle, SectionLabel } from '../components/ui';
+import { formatDateTime } from '../../utils/dates';
 import { palette, spacing, typography } from '../theme';
 
+const describeSync = (sync) => {
+  if (sync.running) return 'Wird gerade abgeglichen …';
+  const pending =
+    sync.pendingCount === 1
+      ? '1 Änderung wartet auf den Upload.'
+      : sync.pendingCount > 1
+        ? `${sync.pendingCount} Änderungen warten auf den Upload.`
+        : 'Alles ist hochgeladen.';
+  if (sync.offline) return `Keine Verbindung. ${pending} Sie werden gesendet, sobald du wieder online bist.`;
+  const last = sync.lastSyncedAt ? `Zuletzt abgeglichen: ${formatDateTime(sync.lastSyncedAt)}.` : 'Noch nicht abgeglichen.';
+  return `${last} ${pending}`;
+};
+
 const SettingsScreen = () => {
-  const navigation = useNavigation();
-  const [error, setError] = useState(null);
-  const [status, setStatus] = useState(null);
-  const [saving, setSaving] = useState(false);
-  const [profile, setProfile] = useState({ name: '', mail: '', password: '' });
+  const { user } = getSession();
+  const [sync, setSync] = useState(getSyncStatus());
+  const [loggingOut, setLoggingOut] = useState(false);
 
-  const loadProfile = async () => {
-    const userId = await getOrCreateLocalUser();
-    const user = await getUserById(userId);
-    if (user) {
-      setProfile({ name: user.name || '', mail: user.mail || '', password: '' });
-    }
-  };
+  useEffect(() => subscribeSyncStatus(setSync), []);
 
-  useFocusEffect(
-    useCallback(() => {
-      loadProfile();
-    }, []),
-  );
-
-  const update = (key) => (value) => {
-    setStatus(null);
-    setProfile((prev) => ({ ...prev, [key]: value }));
-  };
-
-  const handleSaveProfile = async () => {
-    setSaving(true);
+  const doLogout = async () => {
+    setLoggingOut(true);
     try {
-      const userId = await getOrCreateLocalUser();
-      await updateUserCredentialsForSync({
-        userId,
-        name: profile.name,
-        mail: profile.mail,
-        password: profile.password,
-      });
-      setError(null);
-      setStatus('Profil gespeichert.');
-      setProfile((prev) => ({ ...prev, password: '' }));
+      await logout();
     } catch (err) {
-      setError(err.message || 'Profil nicht gespeichert. Versuche es noch einmal.');
-    } finally {
-      setSaving(false);
+      setLoggingOut(false);
+      Alert.alert('Abmelden fehlgeschlagen', err.message || 'Versuche es noch einmal.');
     }
   };
 
   const handleLogout = async () => {
-    await clearCurrentUser();
-    navigation.reset({
-      index: 0,
-      routes: [{ name: 'Welcome' }],
-    });
+    setLoggingOut(true);
+    await syncNow();
+    const pending = await countPendingChanges();
+    setLoggingOut(false);
+    if (pending === 0) {
+      doLogout();
+      return;
+    }
+    Alert.alert(
+      'Nicht alles hochgeladen',
+      `${pending === 1 ? '1 Änderung ist' : `${pending} Änderungen sind`} noch nicht auf dem Server. Beim Abmelden werden die Daten von diesem Gerät gelöscht und diese Änderungen gehen verloren.`,
+      [
+        { text: 'Abbrechen', style: 'cancel' },
+        { text: 'Trotzdem abmelden', style: 'destructive', onPress: doLogout },
+      ],
+    );
   };
 
   return (
-    <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={90}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <ScreenTitle title="Einstellungen" />
+    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
+      <ScreenTitle title="Einstellungen" />
 
-        <View style={styles.section}>
-          <SectionLabel>Profil</SectionLabel>
-          <Text style={styles.helper}>Name und E-Mail werden nur auf diesem Gerät gespeichert.</Text>
-          <Field label="Name" value={profile.name} onChangeText={update('name')} autoComplete="name" />
-          <Field
-            label="E-Mail"
-            value={profile.mail}
-            onChangeText={update('mail')}
-            autoCapitalize="none"
-            keyboardType="email-address"
-            autoComplete="email"
-          />
-          <Field
-            label="Passwort"
-            placeholder="Leer lassen, um es nicht zu ändern"
-            value={profile.password}
-            onChangeText={update('password')}
-            secureTextEntry
-          />
-          <Notice>{status}</Notice>
-          <Notice tone="error">{error}</Notice>
-          <Button label={saving ? 'Wird gespeichert' : 'Profil speichern'} onPress={handleSaveProfile} disabled={saving} />
-        </View>
+      <View style={styles.section}>
+        <SectionLabel>Konto</SectionLabel>
+        <Text style={typography.body}>{user?.name || '–'}</Text>
+        <Text style={styles.helper}>{user?.mail || ''}</Text>
+      </View>
 
-        <View style={[styles.section, styles.divider]}>
-          <SectionLabel>Daten</SectionLabel>
-          <Text style={styles.helper}>
-            Die App läuft komplett offline. Es gibt keinen Online-Sync, deine Pläne und Sätze liegen nur auf diesem Gerät.
-          </Text>
-          <Button label="Abmelden" variant="secondary" onPress={handleLogout} />
-        </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+      <View style={[styles.section, styles.divider]}>
+        <SectionLabel>Synchronisierung</SectionLabel>
+        <Text style={styles.helper}>
+          Alles wird auf diesem Gerät gespeichert und funktioniert auch ohne Netz. Änderungen werden im Hintergrund mit
+          deinem Konto abgeglichen.
+        </Text>
+        <Text style={typography.body} accessibilityLiveRegion="polite">
+          {describeSync(sync)}
+        </Text>
+        <Notice tone="error">{sync.lastError}</Notice>
+        <Button label="Jetzt abgleichen" variant="secondary" onPress={() => syncNow()} disabled={sync.running} />
+      </View>
+
+      <View style={[styles.section, styles.divider]}>
+        <Button
+          label={loggingOut ? 'Einen Moment' : 'Abmelden'}
+          variant="danger"
+          onPress={handleLogout}
+          disabled={loggingOut}
+        />
+      </View>
+    </ScrollView>
   );
 };
 
@@ -105,7 +95,7 @@ const styles = StyleSheet.create({
   content: { padding: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.xl },
   section: { gap: spacing.md },
   divider: { marginTop: spacing.xl, paddingTop: spacing.lg, borderTopWidth: 1, borderTopColor: palette.rule },
-  helper: { ...typography.body, color: palette.slate, marginTop: -spacing.sm },
+  helper: { ...typography.body, color: palette.slate },
 });
 
 export default SettingsScreen;

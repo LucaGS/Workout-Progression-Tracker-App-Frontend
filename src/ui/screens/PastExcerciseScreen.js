@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, FlatList, StyleSheet, Pressable } from 'react-native';
 import { formatDayHeading, formatDayShort, formatKg } from '../../utils/dates';
 import { useServices } from '../../app/useServices';
+import { useRemoteChanges } from '../../sync/useRemoteChanges';
 import EmptyState from '../components/EmptyState';
 import SkeletonList from '../components/SkeletonList';
 import { Notice, ScreenTitle, sheetRow } from '../components/ui';
@@ -67,6 +68,8 @@ const PastExcercisesScreen = ({ route }) => {
   const [error, setError] = useState(null);
   const [selectedIndex, setSelectedIndex] = useState(null);
   const services = useServices();
+  const [reloadKey, setReloadKey] = useState(0);
+  useRemoteChanges(() => setReloadKey((k) => k + 1));
 
   useEffect(() => {
     const fetchPastExercises = async () => {
@@ -82,7 +85,7 @@ const PastExcercisesScreen = ({ route }) => {
     };
 
     fetchPastExercises();
-  }, [excerciseid, services]);
+  }, [excerciseid, services, reloadKey]);
 
   const renderItem = ({ item, index }) => {
     const open = selectedIndex === index;

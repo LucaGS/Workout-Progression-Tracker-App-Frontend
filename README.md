@@ -1,9 +1,13 @@
-# Workout Progression Tracker (Offline)
+# Trainingslog (Workout Progression Tracker)
 
-Offline-first React-Native/Expo App zum Anlegen von Trainingsplaenen, Uebungen und Workouts - komplett ohne Backend.
+React-Native/Expo App zum Anlegen von Trainingsplaenen, Uebungen und Workouts. Ein Benutzerkonto ist Pflicht; die App arbeitet auf einem lokalen SQLite-Cache und gleicht Aenderungen im Hintergrund mit dem Backend in `backend/` ab.
 
 ## Ueberblick
-- Offline-only: alle Daten liegen lokal in SQLite, kein Sync oder Backend.
+- Login/Registrierung vor der App (`src/services/session.js`, Token im Keychain/Keystore via `expo-secure-store`).
+- Alle Daten liegen lokal in SQLite; die UI liest und schreibt nur lokal und funktioniert auch ohne Netz.
+- Hintergrund-Sync (`src/sync/`): geaenderte Zeilen sind `syncStatus = 'pending'` und werden per `POST /api/sync/push` hochgeladen; `GET /api/sync/pull?since=<cursor>` holt nur Aenderungen seit dem letzten Abgleich. Konflikte: Last-Write-Wins auf `updatedAt`.
+- Sync laeuft beim Start, kurz nach jeder lokalen Aenderung, beim Wechsel in den Vordergrund, wenn das Netz zurueckkommt und jede Minute.
+- Backend-URL: `constants.js`, ueberschreibbar mit `EXPO_PUBLIC_API_URL`.
 - Trainingsplaene anlegen/entfernen, Uebungen hinzufuegen oder wiederverwenden, Workouts starten und Saetze erfassen.
 - React Navigation Stack fuer die Screens, Design-Tokens in `src/ui/theme.js` und wiederverwendbare UI-Bausteine in `src/ui/components`.
 
@@ -25,16 +29,17 @@ Infrastructure (DB, Migrations, TX)     -> src/infrastructure/db
 - Domain: einfache, framework-freie Use-Cases in `src/domain/usecases`, Ports in `src/domain/ports`, Entities als Plain Objects.
 - Data: Repositories in `src/data/repositories/*` sprechen SQLite und implementieren die Ports (CRUD, Soft-Delete, Aggregationen).
 - Infrastructure: `src/infrastructure/db/connection.js` oeffnet `workout-offline.db`, `transactions.js` kapselt Transaktionen, `migrations.js` verwaltet versionierte Schema-Aenderungen.
-- Nutzer-Handling: `src/repositories/usersRepository.js` legt einen lokalen User an und haelt die User-ID in AsyncStorage (aktueller Legacy-Helfer, bis Domain-Layer erweitert wird).
+- Konto: `src/services/session.js` (Login, Registrierung, Logout, Token-Refresh) und `src/data/repositories/accountRepository.js` (bindet den lokalen Cache an das Konto; Daten der alten Offline-Version werden beim ersten Login ins Konto uebernommen, Logout loescht den Cache).
+- Sync: `src/sync/syncEngine.js` (Push/Pull), `src/sync/syncScheduler.js` (wann), `src/sync/changes.js` (Ereignisse zwischen Repositories, Sync und Screens).
 
 ## Datenmodell (Kurzfassung)
-- `users`: lokaler Benutzer (Standard "Offline User"), Soft-Delete via `deletedAt`.
+- `users`: das angemeldete Konto (ID = Server-ID).
 - `training_plans`: Kopfdatensaetze pro User.
-- `exercises`: Uebungen mit Anzahl Sets, per Mapping an Trainingsplaene gekoppelt.
-- `training_plan_exercises`: Mapping-Tabelle, verhindert Duplikate durch `UNIQUE(trainingPlanId, exerciseId)`.
+- `exercises`: Uebungen mit Anzahl Sets, gehoeren dem User und sind per Mapping an Trainingsplaene gekoppelt.
+- `training_plan_exercises`: Mapping-Tabelle, verhindert Duplikate durch `UNIQUE(trainingPlanId, exerciseId)`, Entfernen per Soft-Delete.
 - `workouts`: gestartete Trainings mit Zeitstempeln.
 - `exercise_sets`: Saetze je Workout/Exercise (Reps, Gewicht).
-- `outbox` und `sync_state`: vorbereitet fuer spaetere Sync-Logik (derzeit offline-only).
+- `sync_state`: Pull-Cursor, letzter Abgleich, verbundenes Konto. (`outbox` ist ein unbenutzter Rest.)
 - `metadata`: haelt die aktuelle DB-Versionsnummer.
 - Soft-Delete-Strategie: fast alle Tabellen besitzen `deletedAt` und `syncStatus`; Listen filtern konsequent `deletedAt IS NULL`.
 
@@ -42,7 +47,7 @@ Infrastructure (DB, Migrations, TX)     -> src/infrastructure/db
 - Schnelles Feedback: Skeleton-Listen beim Laden, Statusmeldungen statt Spinner.
 - Klare Zustaende: Empty-States mit Call-to-Action, freundliche Fehlermeldungen.
 - Wenig Taps: haeufige Aktionen als primaere Buttons, bestehende Uebungen wiederverwenden statt duplizieren.
-- Offline-selbstbewusst: Texte betonen lokale Speicherung, keine Online-Abhaengigkeiten.
+- Offline-robust: Eintragen geht immer, der Abgleich passiert unsichtbar im Hintergrund; der Stand steht in den Einstellungen.
 - Touch-first: grosse Targets, hohe Kontraste, reduzierte Hierarchie.
 
 ## Design
@@ -58,4 +63,5 @@ Infrastructure (DB, Migrations, TX)     -> src/infrastructure/db
 
 ## Tests
 - Jest/React Native Test Library: `npm test`
+- Sync Ende-zu-Ende gegen ein laufendes Backend: `SYNC_E2E_URL=http://127.0.0.1:3000 npx jest __tests__/sync.test.js` (nutzt Nodes eingebautes SQLite, Node 22+)
 - Bei DB-Aenderungen: neuen Testfall fuer betroffene Repository/Use-Case-Logik ergaenzen.

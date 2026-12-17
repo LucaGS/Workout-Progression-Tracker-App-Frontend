@@ -4,9 +4,11 @@ import IntroLayout from '../components/IntroLayout';
 const WelcomeScreen = ({ navigation }) => (
   <IntroLayout
     title="Dein Trainingslog"
-    text="Pläne anlegen, Sätze eintragen, Fortschritt sehen. Alles bleibt auf diesem Gerät, auch ohne Netz."
-    actionLabel="Loslegen"
-    onAction={() => navigation.navigate('TrainingPlanViewScreen')}
+    text="Pläne anlegen, Sätze eintragen, Fortschritt sehen. Mit deinem Konto sind deine Daten auf jedem Gerät da, und eingetragen wird auch ohne Netz."
+    actionLabel="Anmelden"
+    onAction={() => navigation.navigate('Login')}
+    secondaryLabel="Konto erstellen"
+    onSecondary={() => navigation.navigate('Signup')}
   />
 );
 

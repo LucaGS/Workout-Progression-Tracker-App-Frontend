@@ -2,8 +2,10 @@ import { v4 as uuidv4 } from 'uuid';
 import { getDb } from '../../infrastructure/db/connection';
 import { runInTransaction } from '../../infrastructure/db/transactions';
 import { nowIsoString } from '../../utils/dates';
+import { notifyLocalChange } from '../../sync/changes';
 
-const SYNCED = 'synced';
+// Local writes stay 'pending' until the background sync has sent them to the backend.
+const PENDING = 'pending';
 
 export const makeWorkoutRepository = () => ({
   start: async ({ userId, trainingPlanId }) => {
@@ -15,9 +17,10 @@ export const makeWorkoutRepository = () => ({
         INSERT INTO workouts (id, remoteId, trainingPlanId, userId, startedAt, completedAt, createdAt, updatedAt, deletedAt, lastSyncedAt, syncStatus)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `,
-        [id, null, trainingPlanId, userId, timestamp, null, timestamp, timestamp, null, null, SYNCED],
+        [id, null, trainingPlanId, userId, timestamp, null, timestamp, timestamp, null, null, PENDING],
       );
     });
+    notifyLocalChange();
     return { id, startedAt: timestamp, trainingPlanId, userId };
   },
 
@@ -30,10 +33,10 @@ export const makeWorkoutRepository = () => ({
         INSERT INTO exercise_sets (id, remoteId, workoutId, exerciseId, setNumber, reps, weight, createdAt, updatedAt, deletedAt, lastSyncedAt, syncStatus)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `,
-        [id, null, workoutId, exerciseId, setNumber, reps || 0, weight || 0, timestamp, timestamp, null, null, SYNCED],
+        [id, null, workoutId, exerciseId, setNumber, reps || 0, weight || 0, timestamp, timestamp, null, null, PENDING],
       );
-      await db.runAsync('UPDATE workouts SET updatedAt = ? WHERE id = ?', [timestamp, workoutId]);
     });
+    notifyLocalChange();
     return { id, workoutId, exerciseId, trainingPlanId, userId, setNumber, reps, weight, createdAt: timestamp };
   },
 
@@ -97,7 +100,7 @@ export const makeWorkoutRepository = () => ({
       SELECT es.setNumber, es.reps, es.weight, w.startedAt as date
       FROM exercise_sets es
       JOIN workouts w ON w.id = es.workoutId
-      WHERE es.exerciseId = ? AND es.deletedAt IS NULL
+      WHERE es.exerciseId = ? AND es.deletedAt IS NULL AND w.deletedAt IS NULL
       ORDER BY w.startedAt DESC, es.setNumber ASC
     `,
       [exerciseId],
