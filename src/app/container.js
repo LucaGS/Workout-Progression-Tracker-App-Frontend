@@ -20,6 +20,12 @@ import {
   makeListPastWorkouts,
   makeGetExerciseHistory,
 } from '../domain/usecases/workouts';
+import {
+  makeGetExerciseProgress,
+  makeGetProgressOverview,
+  makeGetWorkoutSummary,
+  makeFinishWorkout,
+} from '../domain/usecases/progress';
 import { getCurrentUserId } from '../services/session';
 
 let containerPromise = null;
@@ -49,6 +55,12 @@ const buildContainer = async () => {
       logSet: makeLogExerciseSet(workoutRepo),
       listPast: makeListPastWorkouts(workoutRepo),
       historyByExercise: makeGetExerciseHistory(workoutRepo),
+      finish: makeFinishWorkout(workoutRepo),
+    },
+    progress: {
+      exercise: makeGetExerciseProgress(workoutRepo),
+      overview: makeGetProgressOverview(workoutRepo),
+      workoutSummary: makeGetWorkoutSummary(workoutRepo),
     },
     users: {
       getCurrentUserId,

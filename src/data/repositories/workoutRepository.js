@@ -40,6 +40,37 @@ export const makeWorkoutRepository = () => ({
     return { id, workoutId, exerciseId, trainingPlanId, userId, setNumber, reps, weight, createdAt: timestamp };
   },
 
+  finish: async ({ workoutId }) => {
+    const timestamp = nowIsoString();
+    await runInTransaction(async (db) => {
+      await db.runAsync(
+        'UPDATE workouts SET completedAt = ?, updatedAt = ?, syncStatus = ? WHERE id = ? AND completedAt IS NULL',
+        [timestamp, timestamp, PENDING, workoutId],
+      );
+    });
+    notifyLocalChange();
+    return { id: workoutId, completedAt: timestamp };
+  },
+
+  // Every logged set of the user (optionally of one exercise), one row per
+  // set with its workout date. Progress analysis works on these rows.
+  listSetRows: async ({ userId, exerciseId = null }) => {
+    const db = await getDb();
+    return db.getAllAsync(
+      `
+      SELECT es.exerciseId, ex.name AS exerciseName, es.workoutId, w.startedAt,
+             es.setNumber, es.reps, es.weight
+      FROM exercise_sets es
+      JOIN workouts w ON w.id = es.workoutId
+      JOIN exercises ex ON ex.id = es.exerciseId
+      WHERE w.userId = ? AND es.deletedAt IS NULL AND w.deletedAt IS NULL AND ex.deletedAt IS NULL
+        AND (? IS NULL OR es.exerciseId = ?)
+      ORDER BY w.startedAt ASC, es.setNumber ASC
+    `,
+      [userId, exerciseId, exerciseId],
+    );
+  },
+
   listHistory: async ({ userId, trainingPlanId }) => {
     const db = await getDb();
     const workouts = await db.getAllAsync(

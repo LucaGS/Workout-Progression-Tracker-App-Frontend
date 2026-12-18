@@ -9,6 +9,8 @@ React-Native/Expo App zum Anlegen von Trainingsplaenen, Uebungen und Workouts. E
 - Sync laeuft beim Start, kurz nach jeder lokalen Aenderung, beim Wechsel in den Vordergrund, wenn das Netz zurueckkommt und jede Minute.
 - Backend-URL: `constants.js`, ueberschreibbar mit `EXPO_PUBLIC_API_URL`.
 - Trainingsplaene anlegen/entfernen, Uebungen hinzufuegen oder wiederverwenden, Workouts starten und Saetze erfassen.
+- Fortschritt pro Uebung (`src/domain/progress.js`, reine Funktionen): Rekorde (schwerstes Gewicht, mehr Wiederholungen bei bekanntem Gewicht, geschaetztes Maximum nach Epley, Volumen), Trend seit dem ersten Training, naechstes Ziel (eine Wdh. mehr oder etwas mehr Gewicht), naechste Gewichtsmarke und Wochen-Serie.
+- Fortschritt in der App: Uebungsseite mit Maximum, Diagramm (gold = neuer Bestwert), Ziel, Bestwerten und Verlauf; im Workout "Letztes Mal" und Ziel je Uebung, Rekorde werden direkt beim Speichern eines Satzes erkannt; nach dem Workout eine Bilanz; Uebersicht "Fortschritt" ueber alle Uebungen, erreichbar ueber die Karte oben in der Planliste.
 - React Navigation Stack fuer die Screens, Design-Tokens in `src/ui/theme.js` und wiederverwendbare UI-Bausteine in `src/ui/components`.
 
 ## Schnellstart
@@ -53,6 +55,7 @@ Infrastructure (DB, Migrations, TX)     -> src/infrastructure/db
 ## Design
 - Ruhige Basis: Kreide-Weiss (`chalk`) als Hintergrund, Eisen-Schwarz (`iron`) fuer Text und primaere Buttons.
 - Farbe nur mit Bedeutung: die vier Hantelscheiben-Farben (Rot, Blau, Gelb, Gruen) markieren Trainingsplaene, und erfasste Saetze im Workout werden in der Farbe ihres Plans gefuellt.
+- Gold (`palette.record`) steht nur fuer Rekorde und neue Bestwerte, Gruen fuer Steigerung gegenueber dem letzten Mal.
 - Schrift: Barlow fuer Text, Barlow Condensed fuer Titel und Zahlen (Gewichte, Wiederholungen).
 - Tokens in `src/ui/theme.js`, Bausteine (`Button`, `Field`, `Notice`, `ScreenTitle`, `sheetRow`, ...) in `src/ui/components/ui.js`.
 
