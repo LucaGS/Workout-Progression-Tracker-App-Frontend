@@ -1,34 +1,43 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity, TextInput, Alert, KeyboardAvoidingView, Platform, StyleSheet } from 'react-native';
-import { ScrollView } from 'react-native-gesture-handler';
-import 'react-native-gesture-handler';
+import { View, Text, FlatList, Pressable, Alert, KeyboardAvoidingView, Platform, StyleSheet } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import EmptyState from '../components/EmptyState';
 import SkeletonList from '../components/SkeletonList';
-import { palette, spacing, radius, typography } from '../theme';
+import { Button, Field, Notice, ScreenTitle, SectionLabel, TextAction, sheetRow } from '../components/ui';
+import { palette, spacing, radius, typography, fonts, plateForPlan } from '../theme';
 import { useServices } from '../../app/useServices';
 
+const setsLabel = (n) => (Number(n) === 1 ? '1 Satz' : `${n} Sätze`);
+
+const SetPips = ({ count, color }) => (
+  <View style={styles.pips} accessible={false}>
+    {Array.from({ length: Math.min(Number(count) || 0, 10) }).map((_, i) => (
+      <View key={i} style={[styles.pip, { borderColor: color }]} />
+    ))}
+  </View>
+);
+
 const TrainingPlanScreen = ({ route, navigation }) => {
-  const { userId, trainingplanid, trainingplanname } = route.params;
+  const { userId, trainingplanid, trainingplanname, plateIndex } = route.params;
+  const plate = plateForPlan(plateIndex, trainingplanid);
   const [exercises, setExercises] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [status, setStatus] = useState(null);
   const [newExerciseName, setNewExerciseName] = useState('');
-  const [newExerciseSets, setNewExerciseSets] = useState('');
-  const [showInputs, setShowInputs] = useState(false);
+  const [newExerciseSets, setNewExerciseSets] = useState('3');
   const [availableExercises, setAvailableExercises] = useState([]);
   const [availableFilter, setAvailableFilter] = useState('');
+  const [starting, setStarting] = useState(false);
   const services = useServices();
 
   const exerciseNameInputRef = useRef(null);
-  const exerciseSetsInputRef = useRef(null);
+  const listRef = useRef(null);
 
   const fetchExercises = async () => {
     if (!services) return;
     setLoading(true);
     setError(null);
-    setStatus(null);
     try {
       const data = await services.exercises.listForPlan.execute({ userId, trainingPlanId: trainingplanid });
       setExercises(data);
@@ -55,49 +64,56 @@ const TrainingPlanScreen = ({ route, navigation }) => {
 
   if (!services) {
     return (
-      <View style={styles.container}>
-        <SkeletonList rows={4} height={64} />
+      <View style={styles.screen}>
+        <View style={styles.content}>
+          <SkeletonList rows={4} height={64} />
+        </View>
       </View>
     );
   }
 
   const handleAddExercise = async () => {
-    if (!newExerciseName.trim() || !newExerciseSets.trim()) {
-      Alert.alert('Hinweis', 'Bitte Name und Anzahl der Sets angeben.');
+    const sets = parseInt(newExerciseSets, 10);
+    if (!newExerciseName.trim()) {
+      Alert.alert('Name fehlt', 'Gib der Übung einen Namen, zum Beispiel „Bankdrücken“.');
+      return;
+    }
+    if (!sets || sets < 1) {
+      Alert.alert('Sätze fehlen', 'Trag ein, wie viele Sätze du machen willst (1 bis 10).');
       return;
     }
 
     try {
+      const name = newExerciseName.trim();
       await services.exercises.create.execute({
         userId,
         trainingPlanId: trainingplanid,
-        name: newExerciseName.trim(),
-        sets: parseInt(newExerciseSets, 10),
+        name,
+        sets,
       });
       await fetchExercises();
       setNewExerciseName('');
-      setNewExerciseSets('');
+      setStatus(`${name} hinzugefügt.`);
       exerciseNameInputRef.current?.focus();
-      setStatus('Übung gespeichert. Du kannst sofort loslegen.');
     } catch (createErr) {
-      Alert.alert('Fehler', createErr.message || 'Übung konnte nicht angelegt werden.');
+      Alert.alert('Übung nicht hinzugefügt', createErr.message || 'Versuche es noch einmal.');
     }
   };
 
-  const handleAddExistingExercise = async (exerciseId) => {
+  const handleAddExistingExercise = async (exercise) => {
     try {
-      await services.exercises.addExisting.execute({ exerciseId, trainingPlanId: trainingplanid });
+      await services.exercises.addExisting.execute({ exerciseId: exercise.id, trainingPlanId: trainingplanid });
       await fetchExercises();
-      setStatus('Übung hinzugefügt. Keine Duplikate erstellt.');
+      setStatus(`${exercise.name} hinzugefügt.`);
     } catch (err) {
-      Alert.alert('Fehler', err.message || 'Konnte Übung nicht hinzufügen.');
+      Alert.alert('Übung nicht hinzugefügt', err.message || 'Versuche es noch einmal.');
     }
   };
 
-  const handleDeleteExercise = async (exerciseId) => {
+  const handleDeleteExercise = (exercise) => {
     Alert.alert(
-      'Übung entfernen',
-      'Diese Übung wird aus diesem Training entfernt. Sie bleibt in anderen Trainings erhalten.',
+      `${exercise.name} entfernen?`,
+      'Die Übung wird aus diesem Plan entfernt. In anderen Plänen bleibt sie erhalten.',
       [
         { text: 'Abbrechen', style: 'cancel' },
         {
@@ -105,39 +121,47 @@ const TrainingPlanScreen = ({ route, navigation }) => {
           style: 'destructive',
           onPress: async () => {
             try {
-              await services.exercises.softDelete.execute(exerciseId);
+              await services.exercises.softDelete.execute(exercise.id);
               await fetchExercises();
-              setStatus('Übung entfernt.');
+              setStatus(`${exercise.name} entfernt.`);
             } catch (deleteErr) {
-              Alert.alert('Fehler', deleteErr.message || 'Löschen nicht möglich.');
+              Alert.alert('Übung nicht entfernt', deleteErr.message || 'Versuche es noch einmal.');
             }
           },
         },
       ],
-      { cancelable: false },
     );
   };
 
-  const navigateToWorkoutScreen = async () => {
+  const startWorkout = async () => {
+    if (exercises.length === 0) {
+      Alert.alert('Noch keine Übungen', 'Füge mindestens eine Übung hinzu, bevor du das Workout startest.');
+      return;
+    }
+    setStarting(true);
     try {
       const workout = await services.workouts.start.execute({ userId, trainingPlanId: trainingplanid });
+      setStatus(null);
       navigation.navigate('WorkoutScreen', {
         userId,
         trainingplanid,
+        trainingplanname,
+        plateIndex,
         startedTrainingId: workout.id,
       });
     } catch (err) {
-      Alert.alert('Fehler', err.message || 'Workout konnte nicht gestartet werden.');
+      Alert.alert('Workout nicht gestartet', err.message || 'Versuche es noch einmal.');
+    } finally {
+      setStarting(false);
     }
   };
 
-  const navigateToPastWorkoutScreen = () => {
-    navigation.navigate('PastWorkoutScreen', { userId, trainingPlanId: trainingplanid });
-  };
+  const filter = availableFilter.trim().toLowerCase();
+  const filteredAvailable = availableExercises.filter((ex) => ex.name.toLowerCase().includes(filter));
 
-  const renderItem = ({ item }) => (
-    <View style={styles.exerciseItem}>
-      <TouchableOpacity
+  const renderItem = ({ item, index }) => (
+    <View style={[sheetRow(index, exercises.length), styles.exerciseRow]}>
+      <Pressable
         onPress={() =>
           navigation.navigate('PastExcercisesScreen', {
             userId,
@@ -145,325 +169,173 @@ const TrainingPlanScreen = ({ route, navigation }) => {
             excercisename: item.name,
           })
         }
-        style={{ flex: 1 }}
+        accessibilityRole="button"
+        accessibilityLabel={`${item.name}, ${setsLabel(item.sets)}`}
+        accessibilityHint="Zeigt deinen Verlauf für diese Übung"
+        style={({ pressed }) => [styles.exerciseMain, pressed && { opacity: 0.6 }]}
       >
-        <Text style={styles.exerciseName}>
-          {item.name} · {item.sets} Sets
-        </Text>
-        <Text style={styles.exerciseSub}>Tippen für Verlauf</Text>
-      </TouchableOpacity>
-      <TouchableOpacity style={styles.deleteButton} onPress={() => handleDeleteExercise(item.id)}>
-        <Text style={styles.deleteButtonText}>Entfernen</Text>
-      </TouchableOpacity>
+        <Text style={styles.exerciseName}>{item.name}</Text>
+        <View style={styles.exerciseMeta}>
+          <SetPips count={item.sets} color={plate.color} />
+          <Text style={typography.muted}>{setsLabel(item.sets)}</Text>
+        </View>
+      </Pressable>
+      <TextAction label="Entfernen" tone="muted" accessibilityLabel={`${item.name} entfernen`} onPress={() => handleDeleteExercise(item)} />
     </View>
   );
 
-  const renderAvailable = () => {
-    const filtered = availableExercises.filter((ex) =>
-      ex.name.toLowerCase().includes(availableFilter.trim().toLowerCase()),
-    );
+  const header = (
+    <>
+      <ScreenTitle
+        title={trainingplanname}
+        accent={plate.color}
+        right={
+          <TextAction
+            label="Verlauf"
+            onPress={() => navigation.navigate('PastWorkoutScreen', { userId, trainingPlanId: trainingplanid, plateIndex })}
+          />
+        }
+      />
+      <Notice>{status}</Notice>
+      <Notice tone="error">{error}</Notice>
+      {!loading && exercises.length > 0 ? <SectionLabel>Übungen</SectionLabel> : null}
+    </>
+  );
 
-    if (availableExercises.length === 0) {
-      return (
-        <View style={styles.availableBox}>
-          <Text style={styles.sectionTitle}>Bestehende Übungen hinzufügen</Text>
-          <Text style={styles.muted}>Keine weiteren Übungen verfügbar. Lege neue Übungen an.</Text>
-        </View>
-      );
-    }
-    return (
-      <View style={styles.availableBox}>
-        <Text style={styles.sectionTitle}>Bestehende Übungen hinzufügen</Text>
-        <TextInput
-          style={styles.input}
-          placeholder="Übungen durchsuchen"
-          value={availableFilter}
-          onChangeText={setAvailableFilter}
-        />
-        <FlatList
-          data={filtered}
-          keyExtractor={(item) => item.id.toString()}
-          renderItem={({ item }) => (
-            <View style={styles.availableItem}>
-              <Text style={styles.availableName}>
-                {item.name} · {item.sets} Sets
-              </Text>
-              <TouchableOpacity style={styles.addExistingButton} onPress={() => handleAddExistingExercise(item.id)}>
-                <Text style={styles.addExistingText}>Hinzufügen</Text>
-              </TouchableOpacity>
-            </View>
+  const footer = (
+    <View style={styles.addSection}>
+      <SectionLabel>Übung hinzufügen</SectionLabel>
+
+      {availableExercises.length > 0 && (
+        <View style={styles.block}>
+          <Text style={typography.muted}>Aus deinen anderen Plänen</Text>
+          {availableExercises.length > 6 && (
+            <Field placeholder="Übungen durchsuchen" value={availableFilter} onChangeText={setAvailableFilter} />
           )}
-          ListEmptyComponent={<Text style={styles.muted}>Keine Treffer. Andere Begriffe probieren.</Text>}
-        />
+          <View style={styles.chips}>
+            {filteredAvailable.slice(0, 12).map((ex) => (
+              <Pressable
+                key={ex.id}
+                onPress={() => handleAddExistingExercise(ex)}
+                accessibilityRole="button"
+                accessibilityLabel={`${ex.name} hinzufügen`}
+                style={({ pressed }) => [styles.chip, pressed && styles.chipPressed]}
+              >
+                <Text style={styles.chipPlus}>+</Text>
+                <Text style={styles.chipText}>{ex.name}</Text>
+              </Pressable>
+            ))}
+            {filteredAvailable.length === 0 && <Text style={typography.muted}>Keine Übung passt zu „{availableFilter}“.</Text>}
+          </View>
+        </View>
+      )}
+
+      <View style={styles.block}>
+        {availableExercises.length > 0 && <Text style={typography.muted}>Oder neu anlegen</Text>}
+        <View style={styles.formRow}>
+          <Field
+            ref={exerciseNameInputRef}
+            label="Name"
+            placeholder="z. B. Kniebeuge"
+            value={newExerciseName}
+            onChangeText={setNewExerciseName}
+            style={{ flex: 1 }}
+            returnKeyType="next"
+          />
+          <Field
+            label="Sätze"
+            value={newExerciseSets}
+            onChangeText={setNewExerciseSets}
+            keyboardType="number-pad"
+            maxLength={2}
+            style={{ width: 76 }}
+            inputStyle={{ textAlign: 'center' }}
+            onSubmitEditing={handleAddExercise}
+          />
+        </View>
+        <Button label="Übung anlegen" variant="secondary" onPress={handleAddExercise} />
       </View>
+    </View>
+  );
+
+  let empty = null;
+  if (loading) {
+    empty = <SkeletonList rows={3} height={72} />;
+  } else if (exercises.length === 0) {
+    empty = (
+      <EmptyState
+        title="Noch keine Übungen"
+        description="Füge unten deine erste Übung hinzu. Danach kannst du das Workout starten."
+      />
     );
-  };
+  }
 
   return (
     <KeyboardAvoidingView
-      style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      keyboardVerticalOffset={Platform.select({ ios: 0, android: 0 })}
+      style={styles.screen}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      keyboardVerticalOffset={90}
     >
-      <View style={styles.headerContainer}>
-        <View>
-          <Text style={styles.header}>{trainingplanname}</Text>
-          <Text style={styles.subheader}>Offline · Sofort startklar</Text>
-        </View>
-        <TouchableOpacity style={styles.pastWorkoutButton} onPress={navigateToPastWorkoutScreen}>
-          <Text style={styles.pastWorkoutButtonText}>Verläufe</Text>
-        </TouchableOpacity>
+      <FlatList
+        ref={listRef}
+        data={loading ? [] : exercises}
+        keyExtractor={(item) => item.id.toString()}
+        renderItem={renderItem}
+        ListHeaderComponent={header}
+        ListEmptyComponent={empty}
+        ListFooterComponent={loading ? null : footer}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.content}
+        style={{ flex: 1 }}
+      />
+
+      <View style={styles.dock}>
+        <Button
+          label={starting ? 'Workout wird gestartet' : 'Workout starten'}
+          onPress={startWorkout}
+          disabled={starting || loading}
+        />
       </View>
-
-      {status && <Text style={styles.statusText}>{status}</Text>}
-      {error && <Text style={styles.errorText}>{error}</Text>}
-
-      {loading ? (
-        <SkeletonList rows={4} height={64} />
-      ) : exercises.length === 0 ? (
-        <EmptyState
-          title="Noch keine Übungen"
-          description="Füge neue oder bestehende Übungen hinzu, um dein Training zu starten."
-          actionLabel="Übung anlegen"
-          onAction={() => setShowInputs(true)}
-        />
-      ) : (
-        <FlatList
-          data={exercises}
-          keyExtractor={(item) => item.id.toString()}
-          renderItem={renderItem}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ paddingBottom: spacing.lg }}
-        />
-      )}
-
-      {availableExercises.length > 0 && (
-        <View style={styles.chipRow}>
-          <Text style={styles.sectionTitle}>Schnell hinzufügen</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.sm }}>
-            {availableExercises.slice(0, 8).map((ex) => (
-              <TouchableOpacity key={ex.id} style={styles.chip} onPress={() => handleAddExistingExercise(ex.id)}>
-                <Text style={styles.chipText}>{ex.name}</Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-        </View>
-      )}
-
-      {renderAvailable()}
-
-      {showInputs && (
-        <View style={styles.inputContainer}>
-          <Text style={styles.sectionTitle}>Neue Übung</Text>
-          <TextInput
-            ref={exerciseNameInputRef}
-            style={styles.input}
-            placeholder="Name"
-            value={newExerciseName}
-            onChangeText={setNewExerciseName}
-          />
-          <TextInput
-            ref={exerciseSetsInputRef}
-            style={styles.input}
-            placeholder="Anzahl Sets"
-            value={newExerciseSets}
-            onChangeText={setNewExerciseSets}
-            keyboardType="numeric"
-          />
-          <TouchableOpacity style={styles.addButton} onPress={handleAddExercise}>
-            <Text style={styles.buttonText}>Übung speichern</Text>
-          </TouchableOpacity>
-        </View>
-      )}
-
-      <TouchableOpacity
-        style={showInputs ? styles.cancelButton : styles.toggleButton}
-        onPress={() => setShowInputs((prev) => !prev)}
-      >
-        <Text style={styles.buttonText}>{showInputs ? 'Eingabe schließen' : 'Neue Übung'}</Text>
-      </TouchableOpacity>
-
-      <TouchableOpacity style={styles.startWorkoutButton} onPress={navigateToWorkoutScreen}>
-        <Text style={styles.buttonText}>Workout starten</Text>
-      </TouchableOpacity>
     </KeyboardAvoidingView>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    padding: spacing.lg,
-    backgroundColor: palette.background,
-  },
-  headerContainer: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: spacing.md,
-  },
-  header: {
-    fontSize: 26,
-    fontWeight: '800',
-    color: palette.text,
-  },
-  subheader: {
-    ...typography.muted,
-  },
-  pastWorkoutButton: {
-    backgroundColor: '#e0f2fe',
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: radius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pastWorkoutButtonText: {
-    color: '#0369a1',
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  toggleButton: {
-    marginTop: 10,
-    marginBottom: 20,
-    paddingVertical: spacing.md,
-    backgroundColor: palette.primary,
-    borderRadius: radius.lg,
-    alignItems: 'center',
-  },
-  cancelButton: {
-    marginTop: 10,
-    marginBottom: 20,
-    paddingVertical: spacing.md,
-    backgroundColor: palette.danger,
-    borderRadius: radius.lg,
-    alignItems: 'center',
-  },
-  inputContainer: {
-    marginBottom: 20,
-    backgroundColor: palette.card,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: palette.border,
-    padding: spacing.md,
-  },
-  input: {
-    height: 50,
-    borderColor: palette.border,
-    borderWidth: 1,
-    paddingHorizontal: 10,
-    marginBottom: spacing.sm,
-    borderRadius: radius.md,
-    backgroundColor: '#fff',
-  },
-  exerciseItem: {
-    padding: spacing.md,
-    marginVertical: 8,
-    backgroundColor: palette.card,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: palette.border,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  exerciseName: {
-    fontSize: 18,
-    fontWeight: '700',
-  },
-  exerciseSub: {
-    ...typography.muted,
-  },
-  deleteButton: {
-    backgroundColor: '#fee2e2',
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: radius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  deleteButtonText: {
-    color: palette.danger,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  startWorkoutButton: {
-    paddingVertical: spacing.md,
-    backgroundColor: palette.primary,
-    borderRadius: radius.lg,
-    alignItems: 'center',
-  },
-  addButton: {
-    marginVertical: 10,
-    paddingVertical: spacing.md,
-    backgroundColor: palette.primary,
-    borderRadius: radius.md,
-    alignItems: 'center',
-  },
-  buttonText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: 'bold',
-  },
-  statusText: {
-    color: palette.success,
-    marginBottom: spacing.sm,
-  },
-  errorText: {
-    color: palette.danger,
-    marginBottom: spacing.sm,
-  },
-  availableBox: {
-    marginTop: spacing.md,
-    padding: spacing.md,
-    backgroundColor: '#eef5ff',
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: palette.border,
-    gap: spacing.sm,
-  },
-  availableItem: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 6,
-  },
-  availableName: {
-    fontSize: 16,
-  },
-  addExistingButton: {
-    backgroundColor: '#22c55e',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: radius.md,
-  },
-  addExistingText: {
-    color: '#fff',
-    fontWeight: '600',
-  },
-  sectionTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    marginBottom: 8,
-  },
-  muted: {
-    ...typography.muted,
-  },
-  chipRow: {
-    marginTop: spacing.md,
-    marginBottom: spacing.sm,
-  },
+  screen: { flex: 1, backgroundColor: palette.chalk },
+  content: { padding: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.xl },
+  exerciseRow: { flexDirection: 'row', alignItems: 'center', paddingRight: spacing.md },
+  exerciseMain: { flex: 1, paddingVertical: spacing.md, paddingLeft: spacing.md, gap: 6 },
+  exerciseName: { ...typography.subtitle },
+  exerciseMeta: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  pips: { flexDirection: 'row', gap: 4 },
+  pip: { width: 10, height: 10, borderRadius: 5, borderWidth: 2 },
+
+  addSection: { marginTop: spacing.xl, gap: spacing.md },
+  block: { gap: spacing.sm },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
   chip: {
-    backgroundColor: palette.card,
-    borderWidth: 1,
-    borderColor: palette.border,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-    borderRadius: radius.lg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 40,
+    paddingHorizontal: 14,
+    borderRadius: radius.pill,
+    borderWidth: 1.5,
+    borderColor: palette.ruleStrong,
+    backgroundColor: palette.paper,
   },
-  chipText: {
-    fontWeight: '600',
-    color: palette.text,
+  chipPressed: { backgroundColor: palette.rule },
+  chipPlus: { fontFamily: fonts.bodyBold, fontSize: 17, color: palette.slate },
+  chipText: { fontFamily: fonts.bodyMedium, fontSize: 15, color: palette.iron },
+  formRow: { flexDirection: 'row', gap: spacing.sm, alignItems: 'flex-end' },
+
+  dock: {
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.lg,
+    borderTopWidth: 1,
+    borderTopColor: palette.rule,
+    backgroundColor: palette.chalk,
   },
 });
 
