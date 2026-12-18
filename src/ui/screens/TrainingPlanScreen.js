@@ -6,6 +6,9 @@ import SkeletonList from '../components/SkeletonList';
 import { Button, Field, Notice, ScreenTitle, SectionLabel, TextAction, sheetRow } from '../components/ui';
 import { palette, spacing, radius, typography, fonts, plateForPlan } from '../theme';
 import { useServices } from '../../app/useServices';
+import { useRemoteChanges } from '../../sync/useRemoteChanges';
+import { RecordBadge } from '../progress/components';
+import { kg, repsLabel } from '../progress/text';
 
 const setsLabel = (n) => (Number(n) === 1 ? '1 Satz' : `${n} Sätze`);
 
@@ -29,20 +32,25 @@ const TrainingPlanScreen = ({ route, navigation }) => {
   const [availableExercises, setAvailableExercises] = useState([]);
   const [availableFilter, setAvailableFilter] = useState('');
   const [starting, setStarting] = useState(false);
+  const [progress, setProgress] = useState({});
   const services = useServices();
 
   const exerciseNameInputRef = useRef(null);
   const listRef = useRef(null);
 
-  const fetchExercises = async () => {
+  const fetchExercises = async ({ silent = false } = {}) => {
     if (!services) return;
-    setLoading(true);
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const data = await services.exercises.listForPlan.execute({ userId, trainingPlanId: trainingplanid });
       setExercises(data);
       const available = await services.exercises.listAvailable.execute({ userId, trainingPlanId: trainingplanid });
       setAvailableExercises(available);
+      services.progress.overview
+        .execute({ userId })
+        .then((o) => setProgress(o.byExercise))
+        .catch(() => {});
     } catch (err) {
       setError(err.message || 'Übungen konnten nicht geladen werden.');
     } finally {
@@ -61,6 +69,8 @@ const TrainingPlanScreen = ({ route, navigation }) => {
       fetchExercises();
     }, [userId, trainingplanid, services]),
   );
+
+  useRemoteChanges(() => fetchExercises({ silent: true }));
 
   if (!services) {
     return (
@@ -159,6 +169,20 @@ const TrainingPlanScreen = ({ route, navigation }) => {
   const filter = availableFilter.trim().toLowerCase();
   const filteredAvailable = availableExercises.filter((ex) => ex.name.toLowerCase().includes(filter));
 
+  const progressLine = (a) => {
+    if (!a || !a.totalSessions) return null;
+    const best = a.kind === 'weighted' ? `Bestwert ${kg(a.bests.weight.value)}` : `Bestwert ${repsLabel(a.bests.reps.value)}`;
+    return (
+      <View style={styles.exerciseMeta}>
+        <Text style={typography.muted}>
+          {best}
+          {a.trend && a.trend.percent > 0 ? <Text style={styles.trend}> · +{a.trend.percent} %</Text> : null}
+        </Text>
+        {a.latest.records.length > 0 ? <RecordBadge small /> : null}
+      </View>
+    );
+  };
+
   const renderItem = ({ item, index }) => (
     <View style={[sheetRow(index, exercises.length), styles.exerciseRow]}>
       <Pressable
@@ -171,7 +195,7 @@ const TrainingPlanScreen = ({ route, navigation }) => {
         }
         accessibilityRole="button"
         accessibilityLabel={`${item.name}, ${setsLabel(item.sets)}`}
-        accessibilityHint="Zeigt deinen Verlauf für diese Übung"
+        accessibilityHint="Zeigt deinen Fortschritt bei dieser Übung"
         style={({ pressed }) => [styles.exerciseMain, pressed && { opacity: 0.6 }]}
       >
         <Text style={styles.exerciseName}>{item.name}</Text>
@@ -179,6 +203,7 @@ const TrainingPlanScreen = ({ route, navigation }) => {
           <SetPips count={item.sets} color={plate.color} />
           <Text style={typography.muted}>{setsLabel(item.sets)}</Text>
         </View>
+        {progressLine(progress[item.id])}
       </Pressable>
       <TextAction label="Entfernen" tone="muted" accessibilityLabel={`${item.name} entfernen`} onPress={() => handleDeleteExercise(item)} />
     </View>
@@ -281,6 +306,7 @@ const TrainingPlanScreen = ({ route, navigation }) => {
         data={loading ? [] : exercises}
         keyExtractor={(item) => item.id.toString()}
         renderItem={renderItem}
+        extraData={progress}
         ListHeaderComponent={header}
         ListEmptyComponent={empty}
         ListFooterComponent={loading ? null : footer}
@@ -307,6 +333,7 @@ const styles = StyleSheet.create({
   exerciseMain: { flex: 1, paddingVertical: spacing.md, paddingLeft: spacing.md, gap: 6 },
   exerciseName: { ...typography.subtitle },
   exerciseMeta: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  trend: { fontFamily: fonts.bodyBold, color: palette.ok },
   pips: { flexDirection: 'row', gap: 4 },
   pip: { width: 10, height: 10, borderRadius: 5, borderWidth: 2 },
 

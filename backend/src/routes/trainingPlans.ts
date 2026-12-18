@@ -24,7 +24,7 @@ router.get('/', wrap(async (req, res) => {
     `SELECT ${PLAN_COLS},
        (SELECT count(*)::int FROM training_plan_exercises tpe
           JOIN exercises e ON e.id = tpe.exercise_id AND e.deleted_at IS NULL
-         WHERE tpe.training_plan_id = p.id) AS "exerciseCount"
+         WHERE tpe.training_plan_id = p.id AND tpe.deleted_at IS NULL) AS "exerciseCount"
      FROM training_plans p
      WHERE p.user_id = $1 AND p.deleted_at IS NULL
      ORDER BY p.created_at DESC`,
@@ -77,7 +77,7 @@ router.get('/:planId/exercises', wrap(async (req, res) => {
   const { rows } = await query(
     `SELECT ${EXERCISE_COLS} FROM exercises e
      JOIN training_plan_exercises tpe ON tpe.exercise_id = e.id
-     WHERE tpe.training_plan_id = $1 AND e.deleted_at IS NULL
+     WHERE tpe.training_plan_id = $1 AND tpe.deleted_at IS NULL AND e.deleted_at IS NULL
      ORDER BY tpe.created_at`,
     [req.params.planId],
   );
@@ -91,7 +91,7 @@ router.get('/:planId/exercises/available', wrap(async (req, res) => {
     `SELECT ${EXERCISE_COLS} FROM exercises e
      WHERE e.user_id = $1 AND e.deleted_at IS NULL
        AND NOT EXISTS (SELECT 1 FROM training_plan_exercises tpe
-                        WHERE tpe.training_plan_id = $2 AND tpe.exercise_id = e.id)
+                        WHERE tpe.training_plan_id = $2 AND tpe.exercise_id = e.id AND tpe.deleted_at IS NULL)
      ORDER BY e.name`,
     [req.userId, req.params.planId],
   );
@@ -129,7 +129,8 @@ router.put('/:planId/exercises/:exerciseId', wrap(async (req, res) => {
   if (!ex.rowCount) throw notFound('Uebung nicht gefunden');
   await query(
     `INSERT INTO training_plan_exercises (training_plan_id, exercise_id) VALUES ($1, $2)
-     ON CONFLICT DO NOTHING`,
+     ON CONFLICT (training_plan_id, exercise_id)
+     DO UPDATE SET deleted_at = NULL, updated_at = now() WHERE training_plan_exercises.deleted_at IS NOT NULL`,
     [req.params.planId, req.params.exerciseId],
   );
   res.status(204).end();
@@ -139,7 +140,8 @@ router.put('/:planId/exercises/:exerciseId', wrap(async (req, res) => {
 router.delete('/:planId/exercises/:exerciseId', wrap(async (req, res) => {
   await loadPlan(req.userId, req.params.planId);
   await query(
-    'DELETE FROM training_plan_exercises WHERE training_plan_id = $1 AND exercise_id = $2',
+    `UPDATE training_plan_exercises SET deleted_at = now(), updated_at = now()
+     WHERE training_plan_id = $1 AND exercise_id = $2 AND deleted_at IS NULL`,
     [req.params.planId, req.params.exerciseId],
   );
   res.status(204).end();

@@ -15,6 +15,13 @@ export const palette = {
   ruleStrong: '#B7BDB8',
   danger: '#B3261E',
   ok: '#2E7D4F',
+  okSoft: '#E1F0E6',
+
+  // Records are gold: the yellow plate, used only where something beat
+  // everything before it.
+  record: '#EDB10A',
+  recordInk: '#1D2327',
+  recordSoft: '#FCF1CF',
 
   // Kept for older imports.
   background: '#ECEEEB',

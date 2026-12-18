@@ -53,6 +53,10 @@ test('full flow: signup, plan, exercise, workout, sets, history', { skip }, asyn
   const bad = await call('POST', '/api/auth/login', { mail, password: 'wrong' });
   assert.equal(bad.status, 401);
   const t = login.body.token;
+  const refreshed = await call('POST', '/api/auth/refresh', null, t);
+  assert.equal(refreshed.status, 200);
+  assert.ok(refreshed.body.token);
+  assert.equal(refreshed.body.user.mail, mail);
 
   assert.equal((await call('GET', '/api/training-plans')).status, 401);
 
@@ -100,4 +104,80 @@ test('full flow: signup, plan, exercise, workout, sets, history', { skip }, asyn
 
   assert.equal((await call('DELETE', `/api/training-plans/${planId}`, null, t)).status, 204);
   assert.equal((await call('GET', `/api/training-plans/${planId}`, null, t)).status, 404);
+});
+
+test('sync: push local changes, pull deltas, last write wins, ownership', { skip }, async () => {
+  const mail = `sync-${Date.now()}@example.com`;
+  const t = (await call('POST', '/api/auth/signup', { name: 'Sync', mail, password: 'secret12' })).body.token;
+  const other = (await call('POST', '/api/auth/signup', { name: 'Other', mail: `o-${mail}`, password: 'secret12' })).body.token;
+
+  const planId = crypto.randomUUID();
+  const exId = crypto.randomUUID();
+  const woId = crypto.randomUUID();
+  const setId = crypto.randomUUID();
+  const t1 = '2026-01-01T10:00:00.000Z';
+  const t2 = '2026-01-01T11:00:00.000Z';
+
+  const first = await call('GET', '/api/sync/pull?since=0', null, t);
+  assert.equal(first.status, 200);
+  assert.equal(first.body.trainingPlans.length, 0);
+  const cursor0 = first.body.cursor;
+
+  const push = await call('POST', '/api/sync/push', {
+    // children before parents in the payload: server must still apply parents first
+    exerciseSets: [{ id: setId, workoutId: woId, exerciseId: exId, setNumber: 1, reps: 5, weight: 100, createdAt: t1, updatedAt: t1 }],
+    workouts: [{ id: woId, trainingPlanId: planId, startedAt: t1, createdAt: t1, updatedAt: t1 }],
+    planExercises: [{ trainingPlanId: planId, exerciseId: exId, createdAt: t1, updatedAt: t1 }],
+    exercises: [{ id: exId, name: 'Kniebeuge', sets: 5, createdAt: t1, updatedAt: t1 }],
+    trainingPlans: [{ id: planId, name: 'Beine', createdAt: t1, updatedAt: t1 }],
+  }, t);
+  assert.equal(push.status, 200);
+  assert.deepEqual(push.body.rejected, []);
+
+  // REST view sees the synced data
+  const exList = await call('GET', `/api/training-plans/${planId}/exercises`, null, t);
+  assert.equal(exList.body[0].name, 'Kniebeuge');
+
+  const pull = await call('GET', `/api/sync/pull?since=${cursor0}`, null, t);
+  assert.equal(pull.body.trainingPlans.length, 1);
+  assert.equal(pull.body.exercises.length, 1);
+  assert.equal(pull.body.planExercises.length, 1);
+  assert.equal(pull.body.workouts.length, 1);
+  assert.equal(pull.body.exerciseSets[0].weight, 100);
+  const cursor1 = pull.body.cursor;
+  assert.ok(BigInt(cursor1) > BigInt(cursor0));
+
+  // Nothing new since cursor1
+  const empty = await call('GET', `/api/sync/pull?since=${cursor1}`, null, t);
+  assert.equal(empty.body.trainingPlans.length + empty.body.exerciseSets.length, 0);
+  assert.equal(empty.body.cursor, cursor1);
+
+  // Newer edit wins, older one is ignored
+  await call('POST', '/api/sync/push', { trainingPlans: [{ id: planId, name: 'Beine neu', updatedAt: t2 }] }, t);
+  await call('POST', '/api/sync/push', { trainingPlans: [{ id: planId, name: 'Beine alt', updatedAt: t1 }] }, t);
+  const renamed = await call('GET', `/api/training-plans/${planId}`, null, t);
+  assert.equal(renamed.body.name, 'Beine neu');
+
+  // Soft delete of plan membership and of a set travel through pull
+  await call('POST', '/api/sync/push', {
+    planExercises: [{ trainingPlanId: planId, exerciseId: exId, updatedAt: t2, deletedAt: t2 }],
+    exerciseSets: [{ id: setId, workoutId: woId, exerciseId: exId, setNumber: 1, reps: 5, weight: 100, updatedAt: t2, deletedAt: t2 }],
+  }, t);
+  const pull2 = await call('GET', `/api/sync/pull?since=${cursor1}`, null, t);
+  assert.ok(pull2.body.planExercises[0].deletedAt);
+  assert.ok(pull2.body.exerciseSets[0].deletedAt);
+  assert.equal((await call('GET', `/api/training-plans/${planId}/exercises`, null, t)).body.length, 0);
+
+  // Another user can neither overwrite nor attach to foreign rows, and sees nothing
+  const hijack = await call('POST', '/api/sync/push', {
+    trainingPlans: [{ id: planId, name: 'Gekapert', updatedAt: '2030-01-01T00:00:00.000Z' }],
+    workouts: [{ id: crypto.randomUUID(), trainingPlanId: planId, updatedAt: t2 }],
+  }, other);
+  assert.equal(hijack.body.rejected.length, 2);
+  assert.equal((await call('GET', `/api/training-plans/${planId}`, null, t)).body.name, 'Beine neu');
+  const otherPull = await call('GET', '/api/sync/pull?since=0', null, other);
+  assert.equal(otherPull.body.trainingPlans.length, 0);
+
+  assert.equal((await call('GET', '/api/sync/pull?since=abc', null, t)).status, 400);
+  assert.equal((await call('GET', '/api/sync/pull')).status, 401);
 });

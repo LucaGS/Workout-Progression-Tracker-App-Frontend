@@ -80,5 +80,39 @@ export const migrate = async (): Promise<void> => {
     CREATE INDEX IF NOT EXISTS idx_sets_workout ON exercise_sets(workout_id);
     CREATE INDEX IF NOT EXISTS idx_sets_exercise ON exercise_sets(exercise_id);
   `);
+  await migrateSync();
+};
+
+const SYNC_TABLES = ['training_plans', 'exercises', 'training_plan_exercises', 'workouts', 'exercise_sets'];
+
+// Sync support: every row gets a monotonically increasing revision number,
+// bumped by a trigger on each insert/update. Clients pull "everything with
+// rev > my cursor", so the cursor never depends on device clocks.
+const migrateSync = async (): Promise<void> => {
+  await query(`
+    CREATE SEQUENCE IF NOT EXISTS sync_rev_seq;
+
+    CREATE OR REPLACE FUNCTION bump_sync_rev() RETURNS trigger AS $$
+    BEGIN
+      NEW.rev := nextval('sync_rev_seq');
+      RETURN NEW;
+    END;
+    $$ LANGUAGE plpgsql;
+
+    -- Plan membership becomes soft-deletable so removals can be synced.
+    ALTER TABLE training_plan_exercises ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
+    ALTER TABLE training_plan_exercises ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+  `);
+  for (const table of SYNC_TABLES) {
+    await query(`
+      ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS rev BIGINT;
+      UPDATE ${table} SET rev = nextval('sync_rev_seq') WHERE rev IS NULL;
+      ALTER TABLE ${table} ALTER COLUMN rev SET NOT NULL;
+      CREATE INDEX IF NOT EXISTS idx_${table}_rev ON ${table}(rev);
+      DROP TRIGGER IF EXISTS trg_${table}_rev ON ${table};
+      CREATE TRIGGER trg_${table}_rev BEFORE INSERT OR UPDATE ON ${table}
+        FOR EACH ROW EXECUTE FUNCTION bump_sync_rev();
+    `);
+  }
 };
 

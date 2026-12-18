@@ -2,9 +2,10 @@ import { v4 as uuidv4 } from 'uuid';
 import { getDb } from '../../infrastructure/db/connection';
 import { runInTransaction } from '../../infrastructure/db/transactions';
 import { nowIsoString } from '../../utils/dates';
+import { notifyLocalChange } from '../../sync/changes';
 
-const SYNCED = 'synced';
-const PENDING_DELETE = 'pending_delete';
+// Local writes stay 'pending' until the background sync has sent them to the backend.
+const PENDING = 'pending';
 
 export const makeTrainingPlanRepository = () => ({
   listByUser: async (userId) => {
@@ -23,20 +24,22 @@ export const makeTrainingPlanRepository = () => ({
         INSERT INTO training_plans (id, remoteId, userId, name, createdAt, updatedAt, deletedAt, lastSyncedAt, syncStatus)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       `,
-        [id, null, userId, name, timestamp, timestamp, null, null, SYNCED],
+        [id, null, userId, name, timestamp, timestamp, null, null, PENDING],
       );
     });
-    return { id, userId, name, createdAt: timestamp, updatedAt: timestamp, syncStatus: SYNCED };
+    notifyLocalChange();
+    return { id, userId, name, createdAt: timestamp, updatedAt: timestamp, syncStatus: PENDING };
   },
   remove: async (id) => {
     const timestamp = nowIsoString();
     await runInTransaction(async (db) => {
       await db.runAsync('UPDATE training_plans SET deletedAt = ?, syncStatus = ?, updatedAt = ? WHERE id = ?', [
         timestamp,
-        PENDING_DELETE,
+        PENDING,
         timestamp,
         id,
       ]);
     });
+    notifyLocalChange();
   },
 });

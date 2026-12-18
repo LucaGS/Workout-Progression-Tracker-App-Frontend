@@ -46,4 +46,11 @@ router.get('/me', requireAuth, wrap(async (req, res) => {
   res.json(rows[0]);
 }));
 
+// Issues a fresh token for a still-valid one, so the app stays signed in while it is used.
+router.post('/refresh', requireAuth, wrap(async (req, res) => {
+  const { rows } = await query(`SELECT ${USER_COLS} FROM users WHERE id = $1`, [req.userId]);
+  if (!rows[0]) throw new HttpError(401, 'User nicht gefunden');
+  res.json({ token: signToken(rows[0]), user: rows[0] });
+}));
+
 export default router;

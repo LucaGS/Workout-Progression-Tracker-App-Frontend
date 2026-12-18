@@ -6,36 +6,43 @@ import SkeletonList from '../components/SkeletonList';
 import { Button, Field, Notice, PlateEdge, ScreenTitle, TextAction, sheetRow } from '../components/ui';
 import { palette, spacing, typography, plateFor } from '../theme';
 import { useServices } from '../../app/useServices';
+import { getCurrentUserId } from '../../services/session';
+import { useRemoteChanges } from '../../sync/useRemoteChanges';
+import ProgressTeaser from '../progress/ProgressTeaser';
 
 const TrainingPlanViewScreen = ({ route, navigation }) => {
-  const { userId: routeUserId } = route.params || {};
-  const [userId, setUserId] = useState(routeUserId || null);
+  const [userId, setUserId] = useState(getCurrentUserId());
   const [trainingPlans, setTrainingPlans] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [status, setStatus] = useState(null);
   const [newPlanName, setNewPlanName] = useState('');
   const [showInput, setShowInput] = useState(false);
+  const [progress, setProgress] = useState(null);
   const services = useServices();
 
   const loadUserId = async () => {
-    const storedUserId = await services?.users?.getOrCreateLocalUser();
+    const storedUserId = getCurrentUserId();
     setUserId(storedUserId);
     return storedUserId;
   };
 
-  const fetchTrainingPlans = async () => {
+  const fetchTrainingPlans = async ({ silent = false } = {}) => {
     if (!services) return;
     const id = userId || (await loadUserId());
     if (!id) {
       setLoading(false);
       return;
     }
-    setLoading(true);
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const plans = await services.trainingPlans.list.execute(id);
       setTrainingPlans(plans);
+      services.progress.overview
+        .execute({ userId: id })
+        .then(setProgress)
+        .catch(() => {});
     } catch (loadError) {
       setError(loadError.message || 'Trainingspläne konnten nicht geladen werden. Starte die App neu.');
     } finally {
@@ -54,6 +61,8 @@ const TrainingPlanViewScreen = ({ route, navigation }) => {
       fetchTrainingPlans();
     }, [userId, services]),
   );
+
+  useRemoteChanges(() => fetchTrainingPlans({ silent: true }));
 
   const openPlan = (trainingPlan, plateIndex) => {
     setStatus(null);
@@ -74,7 +83,7 @@ const TrainingPlanViewScreen = ({ route, navigation }) => {
     try {
       const ensuredUserId = userId || (await loadUserId());
       if (!ensuredUserId) {
-        Alert.alert('Kein Profil gefunden', 'Starte die App neu, damit ein lokales Profil angelegt wird.');
+        Alert.alert('Nicht angemeldet', 'Melde dich erneut an.');
         return;
       }
       const name = newPlanName.trim();
@@ -112,7 +121,7 @@ const TrainingPlanViewScreen = ({ route, navigation }) => {
   };
 
   const count = trainingPlans.length;
-  const subtitle = loading || !services ? ' ' : count === 1 ? '1 Plan auf diesem Gerät' : `${count} Pläne auf diesem Gerät`;
+  const subtitle = loading || !services ? ' ' : count === 1 ? '1 Plan' : `${count} Pläne`;
 
   const header = (
     <>
@@ -123,6 +132,9 @@ const TrainingPlanViewScreen = ({ route, navigation }) => {
       />
       <Notice>{status}</Notice>
       <Notice tone="error">{error}</Notice>
+      {progress && progress.totalWorkouts > 0 ? (
+        <ProgressTeaser summary={progress} onPress={() => navigation.navigate('Progress', { userId })} />
+      ) : null}
     </>
   );
 
