@@ -49,3 +49,14 @@ export const formatKg = (value) => {
   const n = Number(value) || 0;
   return Number.isInteger(n) ? String(n) : (Math.round(n * 10) / 10).toString().replace('.', ',');
 };
+
+// 12345.6 -> "12.346"
+export const formatNumber = (value) =>
+  String(Math.round(Number(value) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+
+// Signed change: "+2,5", "−5", "±0"
+export const formatSigned = (value, format = formatKg) => {
+  const n = Number(value) || 0;
+  if (n === 0) return '±0';
+  return `${n > 0 ? '+' : '−'}${format(Math.abs(n))}`;
+};

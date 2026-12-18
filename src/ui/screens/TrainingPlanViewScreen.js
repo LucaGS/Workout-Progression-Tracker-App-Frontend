@@ -8,6 +8,7 @@ import { palette, spacing, typography, plateFor } from '../theme';
 import { useServices } from '../../app/useServices';
 import { getCurrentUserId } from '../../services/session';
 import { useRemoteChanges } from '../../sync/useRemoteChanges';
+import ProgressTeaser from '../progress/ProgressTeaser';
 
 const TrainingPlanViewScreen = ({ route, navigation }) => {
   const [userId, setUserId] = useState(getCurrentUserId());
@@ -17,6 +18,7 @@ const TrainingPlanViewScreen = ({ route, navigation }) => {
   const [status, setStatus] = useState(null);
   const [newPlanName, setNewPlanName] = useState('');
   const [showInput, setShowInput] = useState(false);
+  const [progress, setProgress] = useState(null);
   const services = useServices();
 
   const loadUserId = async () => {
@@ -37,6 +39,10 @@ const TrainingPlanViewScreen = ({ route, navigation }) => {
     try {
       const plans = await services.trainingPlans.list.execute(id);
       setTrainingPlans(plans);
+      services.progress.overview
+        .execute({ userId: id })
+        .then(setProgress)
+        .catch(() => {});
     } catch (loadError) {
       setError(loadError.message || 'Trainingspläne konnten nicht geladen werden. Starte die App neu.');
     } finally {
@@ -126,6 +132,9 @@ const TrainingPlanViewScreen = ({ route, navigation }) => {
       />
       <Notice>{status}</Notice>
       <Notice tone="error">{error}</Notice>
+      {progress && progress.totalWorkouts > 0 ? (
+        <ProgressTeaser summary={progress} onPress={() => navigation.navigate('Progress', { userId })} />
+      ) : null}
     </>
   );
 

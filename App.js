@@ -22,6 +22,8 @@ import WorkoutScreen from './src/ui/screens/WorkoutScreen';
 import PastWorkoutScreen from './src/ui/screens/PastWorkoutScreen';
 import PastExcercisesScreen from './src/ui/screens/PastExcerciseScreen';
 import SettingsScreen from './src/ui/screens/SettingsScreen';
+import WorkoutSummaryScreen from './src/ui/screens/WorkoutSummaryScreen';
+import ProgressScreen from './src/ui/screens/ProgressScreen';
 import { v4 as uuidv4 } from 'uuid';
 import { getDb } from './src/infrastructure/db/connection';
 import { restoreSession, subscribeSession, getSession } from './src/services/session';
@@ -104,6 +106,12 @@ const App = () => {
             <Stack.Screen name="WorkoutScreen" component={WorkoutScreen} />
             <Stack.Screen name="PastWorkoutScreen" component={PastWorkoutScreen} />
             <Stack.Screen name="PastExcercisesScreen" component={PastExcercisesScreen} />
+            <Stack.Screen
+              name="WorkoutSummaryScreen"
+              component={WorkoutSummaryScreen}
+              options={{ headerLeft: () => null, gestureEnabled: false }}
+            />
+            <Stack.Screen name="Progress" component={ProgressScreen} />
             <Stack.Screen name="Settings" component={SettingsScreen} />
           </>
         ) : (
